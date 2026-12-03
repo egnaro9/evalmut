@@ -46,6 +46,8 @@ def test_it_shows_the_payloads_numbers_even_when_they_contradict_the_rows():
 def test_a_clean_run_says_so_without_inventing_a_grade():
     out = render_html(CLEAN)
     assert "No holes found" in out
+    assert "100.0%" in out
+    assert "Nothing was measured" not in out
     assert "blind spot" not in out.lower().split("footer")[0].split("no holes found")[0]
 
 

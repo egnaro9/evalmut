@@ -64,3 +64,9 @@ def test_it_refuses_a_payload_with_no_rows():
     """Silently rendering an empty replay would imply a run with nothing in it."""
     with pytest.raises(ValueError, match="--json --all"):
         render_replay_html({"score": 1.0, "tally": {}, "results": []})
+
+
+def test_an_unmeasured_payload_is_refused_as_unmeasured():
+    """A null score is not a forgotten --all. It is a run with no denominator."""
+    with pytest.raises(ValueError, match="nothing was measured"):
+        render_replay_html({"score": None, "tally": {}, "results": []})
