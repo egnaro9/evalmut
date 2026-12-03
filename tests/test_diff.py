@@ -103,3 +103,16 @@ def test_incomparable_denominators_are_called_out():
 def test_equal_denominators_carry_no_warning():
     same = {"tally": {"caught": 5, "missed": 1, "flagged": 0}, "results": []}
     assert score_delta({**same, "score": 0.8}, {**same, "score": 0.8})[2] == ""
+
+
+def test_a_null_score_renders_as_unavailable_not_a_percentage():
+    """Two empty exports used to be comparable only as 1.0 against 1.0. The page must not
+    turn a withheld score into 100%, and it must not print the literal None."""
+    from evalmut.report_html import render_diff_html
+    page = render_diff_html([], {}, "Nothing moved.", (None, None, ""))
+    assert "100.0%" not in page
+    assert "unavailable" in page
+    assert "None" not in page
+    measured = render_diff_html([], {}, "1 fixed", (0.5, 1.0, ""))
+    assert "50.0%" in measured and "100.0%" in measured
+    assert "unavailable" not in measured

@@ -46,7 +46,9 @@ def render(report: Report, *, verbose: bool = False) -> str:
         w(f"  ⚠ undetermined   {len(report.crashing_defects)} defect mutation(s) CRASHED the "
           f"grader (excluded from the score — a crash is not a catch)")
     holes = len(report.holes)
-    if holes == 0:
+    if holes == 0 and not t.scored:
+        w("  holes            not measured, nothing was applied, so no hole could be found")
+    elif holes == 0:
         w("  holes            none — every applied mutation was handled correctly")
     else:
         parts = []

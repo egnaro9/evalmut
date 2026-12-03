@@ -29,7 +29,7 @@ from .report import render, render_short
 from .runner import BaselineError, MutationResult, run_case, run_suite
 from .score import Report, Tally, score
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 
 def run(suite: Sequence[EvalCase],

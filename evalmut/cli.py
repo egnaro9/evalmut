@@ -63,10 +63,13 @@ def _result_dict(r: MutationResult) -> dict:
 def _cmd_run(args) -> int:
     suite, operators = _load_suite(args.suite)
     report = run(suite, operators)
+    replay_refused = False
 
     if args.json or args.html or args.replay:
         payload = {
-            "score": report.score,
+            # None, not 1.0, when nothing was applied: Tally.score is arithmetic, Tally.scored
+            # is the permission to publish it (see tests/test_zero_denominator.py).
+            "score": report.score if report.total.scored else None,
             "tally": dataclasses.asdict(report.total),
             "holes": {
                 "vacuous": [_result_dict(h) for h in report.vacuous],
@@ -79,8 +82,16 @@ def _cmd_run(args) -> int:
             "results": [_result_dict(r) for r in report.results] if args.all else None,
         }
         if args.replay:
-            Path(args.replay).write_text(render_replay_html(payload), encoding="utf-8")
-            print(f"wrote {args.replay}", file=sys.stderr)
+            try:
+                Path(args.replay).write_text(render_replay_html(payload), encoding="utf-8")
+            except ValueError as exc:
+                # No rows to step through. Say why, and do not write a page that could be
+                # read as a finished run. HTML and JSON, if also requested, still emit.
+                print(f"evalmut: {exc}", file=sys.stderr)
+                replay_refused = True
+            else:
+                print(f"wrote {args.replay}", file=sys.stderr)
+                replay_refused = False
         if args.html:
             Path(args.html).write_text(render_html(payload), encoding="utf-8")
             print(f"wrote {args.html}", file=sys.stderr)
@@ -91,9 +102,8 @@ def _cmd_run(args) -> int:
     else:
         print(render(report, verbose=args.verbose))
 
-    # An empty suite (or one where no operator could apply) produced a 100%/no-holes report
-    # above — but nothing was actually mutated or checked, which is the exact lie this tool
-    # exists to catch. Fail the gate rather than green-light it.
+    # An empty suite, or one where no operator could apply, measured nothing. The report
+    # above withholds the score. Fail the gate: a green exit would call that a pass.
     if report.total.applied == 0:
         if not args.json:
             print("evalmut: no mutations applied — the suite is empty or no case has a "
@@ -105,7 +115,7 @@ def _cmd_run(args) -> int:
     # ones); vacuous / blind / error / brittle do.
     serious = (report.vacuous or report.blind_spots or report.errors
                or report.brittle_spots)
-    return 1 if (serious or getattr(report, "baseline_failures", ())) else 0
+    return 1 if (replay_refused or serious or getattr(report, "baseline_failures", ())) else 0
 
 
 def _cmd_witness(args) -> int:
@@ -117,8 +127,9 @@ def _cmd_witness(args) -> int:
     leave the headline denominator and are listed as INCOMPLETE with the reason.
 
     Exit code: 1 if any row is INCOMPLETE (evidence is missing and the number moved because of
-    it), or on the same serious holes / baseline failures that fail `run`. Missing evidence is a
-    failure, never a default.
+    it), or on the same serious holes / baseline failures that fail `run`, or when no witnessed
+    row supplied a denominator. Missing evidence is a failure, never a default, and a run that
+    measured nothing is not a pass.
     """
     suite, operators = _load_suite(args.suite)
     ops = tuple(operators) if operators is not None else catalog()
@@ -129,7 +140,11 @@ def _cmd_witness(args) -> int:
         print(render_witness_short(payload))
     holes = payload["holes"]
     serious = holes["vacuous"] or holes["blind"] or holes["error"] or holes["brittle"]
-    return 1 if (payload["incomplete"] or serious or payload["baseline_failures"]) else 0
+    # score is None when the witnessed population has no denominator. `run` already fails
+    # that case. Witness must not exit 0 and let CI treat an empty suite as clean.
+    unmeasured = payload["score"] is None
+    return 1 if (unmeasured or payload["incomplete"] or serious
+                 or payload["baseline_failures"]) else 0
 
 
 def _cmd_diff(args) -> int:

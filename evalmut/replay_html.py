@@ -46,6 +46,12 @@ def _e(v: Any) -> str:
 def render_replay_html(payload: dict, *, title: str = "evalmut replay") -> str:
     rows = payload.get("results") or []
     if not rows:
+        # A numeric score with no rows means the export omitted them. A null score means
+        # nothing was applied, and stepping through an empty run would look like a result.
+        if payload.get("score") is None:
+            raise ValueError(
+                "nothing was measured, so there is no replay. No mutation applied, "
+                "and there are no rows to step through.")
         raise ValueError("replay needs per-row results: export with --json --all")
 
     steps = [{"c": r.get("case_name"), "o": r.get("operator_id"), "f": r.get("family"),

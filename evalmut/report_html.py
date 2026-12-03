@@ -181,7 +181,17 @@ def render_html(payload: dict, *, title: str = "evalmut run") -> str:
     total = sum(counts.values())
     serious = counts["forged"] + counts["vacuous"] + counts["blind"] + counts["error"] + counts["brittle"]
 
-    if total == 0:
+    # The run payload carries score None when nothing was applied (cli.py). Never render
+    # that as the text "None", and never as a percentage: there is no denominator.
+    measured = isinstance(score, (int, float)) and not isinstance(score, bool)
+    if not measured:
+        score = "unavailable" if score is None else score
+    if total == 0 and not measured:
+        verdict = '<p class="verdict">Nothing was measured<span class="n">.</span></p>'
+        context = ("No mutation applied: the suite is empty or no case has a mutable, gradeable "
+                   "field. This is not a pass, and the score is withheld because it has no "
+                   "denominator.")
+    elif total == 0:
         verdict = '<p class="verdict clean">No holes found<span class="n">.</span></p>'
         context = ("Every mutation this suite could apply was answered correctly. That is a "
                    "statement about the operators that <b>applied</b>, not about the suite in "
@@ -250,7 +260,7 @@ def render_html(payload: dict, *, title: str = "evalmut run") -> str:
 {verdict}
 <p class="context">{context}</p>
 <div class="tally">
-<span>mutation score <b>{_e(f"{score:.1%}" if isinstance(score, (int, float)) else score)}</b></span>
+<span>mutation score <b>{_e(f"{score:.1%}" if measured else score)}</b></span>
 <span>caught <b>{_e(tally.get('caught', 0))}</b></span>
 <span>missed <b>{_e(tally.get('missed', 0))}</b></span>
 <span>flagged <b>{_e(tally.get('flagged', 0))}</b></span>
@@ -292,7 +302,13 @@ def render_diff_html(changes, counts, line, scores, *, title="evalmut diff") -> 
     reading is how a suite congratulates itself."""
     from .diff import TRANSITIONS
     old_s, new_s, note = scores
-    fmt = lambda v: f"{v:.1%}" if isinstance(v, (int, float)) else _e(v)
+
+    def fmt(v: Any) -> str:
+        # None is an unmeasured run (no denominator), not the number 1. A blank cell reads
+        # as a missing render; "None" reads as a label. Say the score was withheld.
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return "unavailable" if v is None else _e(v)
+        return f"{v:.1%}"
 
     groups = []
     for kind in _DIFF_ORDER:
