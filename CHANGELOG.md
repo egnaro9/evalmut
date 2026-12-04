@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `evalmut demo` runs a sample suite shipped inside the package, so a fresh `pip install evalmut` can show a real report with no suite of your own. `demos/` is not in the wheel, so before this the first run needed a clone.
+- `evalmut demo --copy FILE` writes the sample to start from. It refuses to overwrite an existing file.
+- The demo exits 0, since its holes are intentional. `--strict` keeps the run exit code. `evalmut run` is unchanged.
+
 ## 0.1.1
 
 An empty suite, and any run where no mutation applied, no longer reports a perfect score.

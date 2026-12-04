@@ -3,6 +3,7 @@
     evalmut run path/to/suite.py        # run mutations, print the report
     evalmut run suite.py --json         # machine-readable results
     evalmut run suite.py --short        # one line, for CI
+    evalmut demo                        # 30 second try: a bundled sample suite, no setup
     evalmut operators                   # list the mined catalog, each with its provenance
     evalmut witness suite.py --json     # same rows, plus per-row proof the grader ran
 
@@ -213,6 +214,37 @@ def _cmd_operators(args) -> int:
     return 0
 
 
+def _sample_path() -> Path:
+    from importlib.resources import files
+    return Path(str(files("evalmut.samples").joinpath("weak_and_strong.py")))
+
+
+def _cmd_demo(args) -> int:
+    """Run the bundled sample suite. It pairs weak graders with strong ones on purpose, so a
+    first run shows every hole class on a suite the user did not have to write."""
+    sample = _sample_path()
+    if args.copy:
+        dest = Path(args.copy)
+        if dest.exists():
+            sys.exit(f"evalmut: {args.copy} already exists; not overwriting it")
+        dest.write_text(sample.read_text(encoding="utf-8"), encoding="utf-8")
+        print(f"wrote {args.copy}. Edit it, then: evalmut run {args.copy} -v")
+        return 0
+    run_args = argparse.Namespace(suite=str(sample), json=args.json, short=args.short,
+                                  all=args.all, verbose=args.verbose, replay=None,
+                                  html=args.html)
+    code = _cmd_run(run_args)
+    if not (args.json or args.short):
+        print("\nThis sample has holes on purpose (a rubber-stamp grader, a bare contains check,\n"
+              "a presence-only JSON check). On your own suite, 'evalmut run' exits 1 on any\n"
+              "vacuous, blind or brittle hole, so CI fails the way a red test would.\n"
+              "  evalmut demo --copy my_suite.py   # start from this sample\n"
+              "  evalmut run my_suite.py -v", file=sys.stderr)
+    # The sample is meant to show holes, so a demo that ran is a success. --strict keeps the
+    # run exit code for anyone wiring the demo into a smoke test.
+    return code if args.strict else 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="evalmut", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -229,6 +261,17 @@ def main(argv=None) -> int:
     r.add_argument("--html", metavar="FILE",
                    help="write a standalone read-only HTML rendering of this run")
     r.set_defaults(fn=_cmd_run)
+
+    dm = sub.add_parser("demo", help="30 second try: run a bundled sample suite, no setup")
+    dm.add_argument("--copy", metavar="FILE", help="write the sample suite to FILE to start your own")
+    dm.add_argument("--json", action="store_true", help="machine-readable output")
+    dm.add_argument("--short", action="store_true", help="one line")
+    dm.add_argument("--all", action="store_true", help="(with --json) include every result")
+    dm.add_argument("-v", "--verbose", action="store_true", help="per-grader table + mutant previews")
+    dm.add_argument("--html", metavar="FILE", help="write a standalone HTML rendering")
+    dm.add_argument("--strict", action="store_true",
+                    help="exit with the run's code (1, since the sample has holes) instead of 0")
+    dm.set_defaults(fn=_cmd_demo)
 
     wt = sub.add_parser("witness", help="run with a per-row proof the grader was actually entered")
     wt.add_argument("suite", help="path to a Python file defining `suite`")

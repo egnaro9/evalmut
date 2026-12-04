@@ -134,6 +134,20 @@ $ evalmut operators        # every one, with its provenance
 pip install evalmut         # from PyPI (or: pip install -e . from a clone)
 ```
 
+### Try it in 30 seconds
+
+No suite needed. `evalmut demo` runs a bundled sample suite that pairs weak graders with strong
+ones on purpose, so the first run shows a vacuous grader, two blind spots and two coverage gaps:
+
+```bash
+evalmut demo                    # the report, on the sample
+evalmut demo --copy my_suite.py # start your own suite from the sample
+evalmut run my_suite.py -v
+```
+
+The demo exits 0 because its holes are intentional. `evalmut run` on your own suite exits 1 on any
+vacuous, blind or brittle hole. Use `evalmut demo --strict` to keep that exit code.
+
 ```python
 from gradecore import GradeInput, contains
 from evalmut import EvalCase, run
