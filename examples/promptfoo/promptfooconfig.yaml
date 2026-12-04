@@ -1,0 +1,69 @@
+# A small promptfoo config for `evalmut run`. It is a normal promptfoo config:
+# `providerOutput` is promptfoo's own field for a precomputed output, so
+# `promptfoo eval -c promptfooconfig.yaml` grades the same outputs evalmut mutates.
+description: evalmut promptfoo adapter sample
+
+prompts:
+  - 'Answer the question: {{question}}'
+
+providers:
+  - echo
+
+tests:
+  - description: loan decision, checked with a substring
+    vars:
+      question: Was the loan approved?
+    providerOutput: Yes, the loan application was approved.
+    metadata:
+      evalmut:
+        # The author says `approved` is a proxy for the decision, so evalmut may
+        # test whether the check notices the decision flipping.
+        tags: [presence_check]
+    assert:
+      - type: contains
+        value: approved
+
+  - description: API response shape
+    vars:
+      question: Return the order status as JSON.
+    providerOutput: '{"status": "shipped", "count": 3}'
+    assert:
+      - type: is-json
+      - type: contains-all
+        value: status, count
+
+  - description: exact protocol reply
+    vars:
+      question: Reply PONG.
+    providerOutput: PONG
+    assert:
+      - type: equals
+        value: PONG
+
+  - description: a regex that accepts any word
+    vars:
+      question: Name a primary color.
+    providerOutput: Red
+    assert:
+      - type: regex
+        value: '\w+'
+
+  - description: echo provider reference, rendered from the prompt
+    vars:
+      question: What is the capital of France?
+    assert:
+      - type: icontains
+        value: '{{question}}'
+      - type: not-contains
+        value: Berlin
+
+  - description: model-graded check, reported as unsupported
+    vars:
+      question: Explain recursion.
+    providerOutput: Recursion is when a function calls itself.
+    assert:
+      - type: llm-rubric
+        value: explains recursion correctly
+      - type: word-count
+        value:
+          max: 40

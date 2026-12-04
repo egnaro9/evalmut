@@ -191,6 +191,49 @@ your case, that its mutation makes the output wrong or leaves it right. That ref
 why a reported hole is a fact. To make more operators fire, declare more on the case; never
 loosen the bars.
 
+### Point it at a promptfoo config
+
+If your checks already live in a promptfoo config, run evalmut on the file:
+
+```bash
+pip install 'evalmut[promptfoo]'          # adds PyYAML
+evalmut run promptfooconfig.yaml -v
+evalmut run results.json                  # outputs from `promptfoo eval -o results.json`
+```
+
+Each deterministic assertion becomes a case whose grader mirrors promptfoo's own handler:
+`equals`, `contains`, `icontains`, `contains-any`, `contains-all`, `icontains-any`,
+`icontains-all`, `starts-with`, `regex` (JS RegExp semantics, translated), `levenshtein`,
+`is-json` (no schema) and `word-count`, each with its `not-` form. A test whose assertions
+are all mirrored also gets one case for the whole test, since promptfoo passes a test only when
+every assertion passes. The ports reproduce 2,301 verdicts recorded from `promptfoo eval` 0.127.0
+(`tests/data/promptfoo_oracle_0.127.0.json`).
+
+evalmut needs a correct output to mutate, and it uses only outputs promptfoo itself would grade:
+a test's `providerOutput`, the rendered prompt when the provider is `echo`, the value of an
+`equals` assertion, or the outputs in a promptfoo results export. With an export, each port is
+first checked against the verdict promptfoo recorded for that output, and an assertion where they
+differ is left out and counted.
+
+Nothing is called: no model, no network, no script. Everything the adapter cannot mirror exactly
+is skipped and counted by reason on stderr (and under `promptfoo` in `--json`): model-graded
+assertions such as `llm-rubric`, `javascript`/`python`/`webhook`, types not ported yet (`rouge-n`,
+`bleu`, `contains-json`, ...), and features such as `transform`, `file://` values, JSON schemas
+and Nunjucks beyond `{{ var }}`. A skipped assertion is never graded by a lookalike.
+
+Most real configs call a model, so they have no reference output until you run them. Run
+`promptfoo eval -o results.json` once and point evalmut at `results.json`.
+`examples/promptfoo/promptfooconfig.yaml` is a small config that runs as is.
+
+To let presence-check operators fire on a test, declare it the same way as on an `EvalCase`,
+under the test's metadata (promptfoo ignores the key):
+
+```yaml
+metadata:
+  evalmut:
+    tags: [presence_check]
+```
+
 ### The other three commands
 
 ```bash

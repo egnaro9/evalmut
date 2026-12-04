@@ -3,6 +3,8 @@
     evalmut run path/to/suite.py        # run mutations, print the report
     evalmut run suite.py --json         # machine-readable results
     evalmut run suite.py --short        # one line, for CI
+    evalmut run promptfooconfig.yaml    # a promptfoo config's deterministic assertions
+    evalmut run results.json            # ...graded on a `promptfoo eval -o` export's outputs
     evalmut demo                        # 30 second try: a bundled sample suite, no setup
     evalmut operators                   # list the mined catalog, each with its provenance
     evalmut witness suite.py --json     # same rows, plus per-row proof the grader ran
@@ -32,10 +34,22 @@ from .report_html import render_diff_html, render_html
 from .runner import MutationResult
 
 
+_ADAPTER = {}
+
+
 def _load_suite(path: str):
     p = Path(path).resolve()
     if not p.exists():
         sys.exit(f"evalmut: no such suite file: {path}")
+    from .promptfoo import load_any
+    res = load_any(path)
+    if res is not None:
+        # A promptfoo config or results export: deterministic assertions become cases, the
+        # rest are counted by reason on stderr.
+        _ADAPTER["result"] = res
+        for line in res.summary_lines():
+            print(line, file=sys.stderr)
+        return res.cases, None
     spec = importlib.util.spec_from_file_location("_evalmut_suite", p)
     if spec is None or spec.loader is None:
         sys.exit(f"evalmut: cannot load suite from {path}")
@@ -82,6 +96,8 @@ def _cmd_run(args) -> int:
             "baseline_failures": [str(b) for b in getattr(report, "baseline_failures", ())],
             "results": [_result_dict(r) for r in report.results] if args.all else None,
         }
+        if "result" in _ADAPTER:
+            payload["promptfoo"] = _ADAPTER["result"].to_dict()
         if args.replay:
             try:
                 Path(args.replay).write_text(render_replay_html(payload), encoding="utf-8")
@@ -251,7 +267,8 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     r = sub.add_parser("run", help="run mutations against a suite file")
-    r.add_argument("suite", help="path to a Python file defining `suite`")
+    r.add_argument("suite", help="path to a Python file defining `suite`, a promptfoo "
+                                 "config (.yaml/.yml), or a promptfoo results export (.json)")
     r.add_argument("--json", action="store_true", help="machine-readable output")
     r.add_argument("--short", action="store_true", help="one line, for CI")
     r.add_argument("--all", action="store_true", help="(with --json) include every result, not just holes")
