@@ -790,14 +790,24 @@ def _has_output_transform(opts: Any) -> bool:
 
 def load_promptfoo(path: str, *, composite: bool = True) -> AdapterResult:
     p = Path(path)
-    text = p.read_text(encoding="utf-8")
+    try:
+        text = p.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise SystemExit(f"evalmut: cannot read {path} as UTF-8 text: {e}")
     if any(ch in text for ch in ("\u2028", "\u2029", "\x85")):
         # PyYAML reads these as line breaks (YAML 1.1); js-yaml does not. Measured: a quoted
         # scalar holding U+2028 came back with different text from each parser.
         raise SystemExit(f"evalmut: {path} contains a raw U+2028, U+2029 or U+0085 character; "
                          "PyYAML and promptfoo's js-yaml read it differently. Write it as an "
                          "escape inside double quotes.")
-    cfg = load_yaml(text)
+    try:
+        cfg = load_yaml(text)
+    except RecursionError:
+        raise SystemExit(f"evalmut: {path} has a self-referencing YAML alias; not a promptfoo config")
+    except Exception as e:  # yaml.YAMLError, including tags the core schema does not construct
+        if type(e).__module__.split(".")[0] != "yaml":
+            raise
+        raise SystemExit(f"evalmut: {path} is not valid YAML: {' '.join(str(e).split())}")
     if not isinstance(cfg, dict):
         raise SystemExit(f"evalmut: {path} is not a promptfoo config (top level is not a mapping)")
     res = AdapterResult(path=str(path))
@@ -806,6 +816,9 @@ def load_promptfoo(path: str, *, composite: bool = True) -> AdapterResult:
         tests = []
     if isinstance(tests, str):
         res.notes.append("tests are loaded from a file (" + tests + "); only inline tests are read")
+        tests = []
+    elif not isinstance(tests, list):
+        res.notes.append(f"tests is a {type(tests).__name__}, not a list; no tests were read")
         tests = []
     default = cfg.get("defaultTest") or {}
     if isinstance(default, str):
@@ -951,6 +964,9 @@ def load_promptfoo_results(path: str, *, composite: bool = True) -> AdapterResul
     d = json.loads(Path(path).read_text(encoding="utf-8"))
     res = AdapterResult(path=str(path))
     for ri, row in enumerate(d["results"]["results"], 1):
+        if not isinstance(row, dict) or not isinstance(row.get("testCase") or {}, dict):
+            res.notes.append(f"result row {ri} is not a promptfoo result object; not read")
+            continue
         tc = row.get("testCase") or {}
         res.tests_total += 1
         desc = tc.get("description")

@@ -44,9 +44,12 @@ def _load_suite(path: str, lmeval_task=None, lmeval_samples=None):
         sys.exit(f"evalmut: no such suite file: {path}")
     from .lmeval import load_lmeval_any
     from .promptfoo import load_any
-    res = load_lmeval_any(path, lmeval_task, lmeval_samples)
-    if res is None:
-        res = load_any(path)
+    try:
+        res = load_lmeval_any(path, lmeval_task, lmeval_samples)
+        if res is None:
+            res = load_any(path)
+    except Exception as e:  # malformed adapter input should not dump a raw traceback either
+        sys.exit(f"evalmut: error loading {path}: {type(e).__name__}: {' '.join(str(e).split())}")
     if res is not None:
         # A promptfoo config or results export: deterministic assertions become cases, the
         # rest are counted by reason on stderr.
@@ -249,7 +252,10 @@ def _cmd_demo(args) -> int:
         dest = Path(args.copy)
         if dest.exists():
             sys.exit(f"evalmut: {args.copy} already exists; not overwriting it")
-        dest.write_text(sample.read_text(encoding="utf-8"), encoding="utf-8")
+        try:
+            dest.write_text(sample.read_text(encoding="utf-8"), encoding="utf-8")
+        except OSError as e:
+            sys.exit(f"evalmut: cannot write {args.copy}: {e.strerror or e}")
         print(f"wrote {args.copy}. Edit it, then: evalmut run {args.copy} -v")
         return 0
     run_args = argparse.Namespace(suite=str(sample), json=args.json, short=args.short,

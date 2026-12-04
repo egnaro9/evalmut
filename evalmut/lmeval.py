@@ -289,8 +289,13 @@ def read_task(path: str) -> TaskSettings:
     ts = TaskSettings()
     try:
         cfg = _yaml_load_file(Path(path))
-    except (OSError, ValueError) as e:
-        ts.exact_match_skip = f"task YAML could not be read: {e}"
+    except RecursionError:
+        ts.exact_match_skip = "task YAML could not be read: a self-referencing YAML alias"
+        return ts
+    except Exception as e:  # OSError, ValueError (incl. UnicodeDecodeError), yaml.YAMLError
+        if not isinstance(e, (OSError, ValueError)) and type(e).__module__.split(".")[0] != "yaml":
+            raise
+        ts.exact_match_skip = f"task YAML could not be read: {' '.join(str(e).split())}"
         return ts
     ts.name = cfg.get("task") if isinstance(cfg.get("task"), str) else None
     if cfg.get("process_results") is not None:
@@ -403,14 +408,31 @@ def load_lmeval(samples_path: str, task_path: Optional[str]) -> LmevalResult:
                          "are unknown, so no verdict is mirrored. Pass --lmeval-task.")
     elif ts.exact_match_skip:
         res.notes.append(f"exact_match not mirrored: {ts.exact_match_skip}")
-    with open(samples_path, encoding="utf-8") as fh:
-        rows = [json.loads(l) for l in fh if l.strip()]
+    rows = []
+    try:
+        with open(samples_path, encoding="utf-8") as fh:
+            for n, line in enumerate(fh, 1):
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError as e:
+                    raise SystemExit(f"evalmut: {samples_path} line {n} is not JSON: {e}")
+                if not isinstance(row, dict):
+                    raise SystemExit(f"evalmut: {samples_path} line {n} is not a JSON object; "
+                                     "not an lm-eval samples file")
+                rows.append(row)
+    except (OSError, UnicodeDecodeError) as e:
+        raise SystemExit(f"evalmut: cannot read lm-eval samples {samples_path}: {e}")
     for row in rows:
         res.tests_total += 1
         doc_id = row.get("doc_id")
         fname = row.get("filter", "none")
         label = f"{task_label} doc {doc_id} [{fname}]"
         metrics = row.get("metrics") or []
+        if not isinstance(metrics, list):
+            res.notes.append(f"{label}: `metrics` is not a list; sample not read")
+            continue
         res.assertions_total += len(metrics)
         for m in metrics:
             if m != "exact_match":
