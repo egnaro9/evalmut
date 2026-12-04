@@ -647,23 +647,53 @@ def _yaml_loader():
     return yaml, CoreLoader
 
 
-def _join_surrogates(v: Any) -> Any:
+# A UTF-16 surrogate escape in the raw YAML (js-yaml / promptfoo writes these as
+# "\\uD83D\\uDE00"). Only then does the parsed tree need walking.
+_SURROGATE_ESCAPE = re.compile(r"\\u[dD][89aAbB][0-9a-fA-F]{2}")
+
+
+def _join_surrogates(v: Any, *, _seen: Optional[dict[int, Any]] = None) -> Any:
     """PyYAML decodes an escaped pair like "\\ud83d\\ude00" into two lone surrogates; JS strings are
-    UTF-16, so for promptfoo that pair IS the emoji. Rejoin pairs so both read the same text."""
+    UTF-16, so for promptfoo that pair IS the emoji. Rejoin pairs so both read the same text.
+
+    Memoized by id() so a YAML alias forest (the same list attached many times) is walked once,
+    not once per path. Without that, a small "billion laughs" alias file expands into a walk
+    that does not finish in reasonable time.
+    """
+    if _seen is None:
+        _seen = {}
+    ident = id(v)
+    if ident in _seen:
+        return _seen[ident]
     if isinstance(v, str):
         if any(0xD800 <= ord(c) <= 0xDFFF for c in v):
-            return v.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
-        return v
+            out = v.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
+        else:
+            out = v
+        _seen[ident] = out
+        return out
     if isinstance(v, list):
-        return [_join_surrogates(x) for x in v]
+        out: list = []
+        _seen[ident] = out  # record first, so a cycle does not recurse forever
+        out.extend(_join_surrogates(x, _seen=_seen) for x in v)
+        return out
     if isinstance(v, dict):
-        return {_join_surrogates(k): _join_surrogates(x) for k, x in v.items()}
+        out_d: dict = {}
+        _seen[ident] = out_d
+        for k, x in v.items():
+            out_d[_join_surrogates(k, _seen=_seen)] = _join_surrogates(x, _seen=_seen)
+        return out_d
     return v
 
 
 def load_yaml(text: str) -> Any:
     yaml, loader = _yaml_loader()
-    return _join_surrogates(yaml.load(text, Loader=loader))
+    parsed = yaml.load(text, Loader=loader)
+    # Most configs have no surrogate escapes. Skip the walk: a YAML alias tree can be huge
+    # as a path-expansion even when it is small as a graph.
+    if _SURROGATE_ESCAPE.search(text):
+        return _join_surrogates(parsed)
+    return parsed
 
 
 # ── config to cases ────────────────────────────────────────────────────────────
@@ -824,6 +854,9 @@ def load_promptfoo(path: str, *, composite: bool = True) -> AdapterResult:
     if isinstance(default, str):
         res.notes.append("defaultTest is loaded from a file; its assertions were not read")
         default = {}
+    elif not isinstance(default, dict):
+        res.notes.append(f"defaultTest is a {type(default).__name__}, not a mapping; ignored")
+        default = {}
     if isinstance(cfg.get("scenarios"), list) and cfg["scenarios"]:
         res.notes.append("scenarios are not expanded; only top-level tests are read")
     echo = _is_echo_only(cfg)
@@ -841,12 +874,30 @@ def load_promptfoo(path: str, *, composite: bool = True) -> AdapterResult:
         d_opts = default.get("options") if isinstance(default.get("options"), dict) else {}
         opts = {**d_opts, **(test.get("options") or {})}
         disable_default = opts.get("disableDefaultAsserts") is True
-        asserts = list(test.get("assert") or [])
+        raw_assert = test.get("assert")
+        if raw_assert is not None and not isinstance(raw_assert, list):
+            res.notes.append(f"{label}: assert is a {type(raw_assert).__name__}, not a list; test not read")
+            continue
+        raw_default_assert = default.get("assert")
+        if raw_default_assert is not None and not isinstance(raw_default_assert, list):
+            res.notes.append(
+                f"{label}: defaultTest.assert is a {type(raw_default_assert).__name__}, not a list; test not read")
+            continue
+        asserts = list(raw_assert or [])
         if not disable_default:
-            asserts = list(default.get("assert") or []) + asserts
+            asserts = list(raw_default_assert or []) + asserts
         res.assertions_total += len(asserts)
-        variables = dict(default.get("vars") or {})
-        variables.update(test.get("vars") or {})
+        raw_vars = test.get("vars")
+        default_vars = default.get("vars")
+        if raw_vars is not None and not isinstance(raw_vars, dict):
+            res.notes.append(f"{label}: vars is a {type(raw_vars).__name__}, not a mapping; test not read")
+            continue
+        if default_vars is not None and not isinstance(default_vars, dict):
+            res.notes.append(
+                f"{label}: defaultTest.vars is a {type(default_vars).__name__}, not a mapping; test not read")
+            continue
+        variables = dict(default_vars or {})
+        variables.update(raw_vars or {})
         # evaluatorHelpers.ts renderPrompt drops ONE trailing "\n" from every string var, and the
         # assertion values see the same stripped vars (measured against promptfoo 0.127.0).
         variables = {k: (v[:-1] if isinstance(v, str) and v.endswith("\n") else v)
@@ -973,7 +1024,12 @@ def load_promptfoo_results(path: str, *, composite: bool = True) -> AdapterResul
         prov = row.get("provider") or {}
         plabel = prov.get("label") or prov.get("id") if isinstance(prov, dict) else None
         label = f"r{ri}" + (f" {desc}" if isinstance(desc, str) else "") + (f" [{plabel}]" if plabel else "")
-        asserts = [a for a in (tc.get("assert") or [])]
+        raw_assert = tc.get("assert")
+        if raw_assert is not None and not isinstance(raw_assert, list):
+            res.notes.append(
+                f"{label}: testCase.assert is a {type(raw_assert).__name__}, not a list; not read")
+            continue
+        asserts = list(raw_assert or [])
         res.assertions_total += len(asserts)
         out = (row.get("response") or {}).get("output")
         # failureReason 2 is ResultFailureReason.ERROR (the provider failed); 1 is an assertion

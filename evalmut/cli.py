@@ -38,12 +38,29 @@ from .runner import MutationResult
 _ADAPTER = {}
 
 
+def _write_output(path: str, text: str) -> None:
+    """Write a report file, or exit with a one-line error (a missing directory, a permission)."""
+    try:
+        Path(path).write_text(text, encoding="utf-8")
+    except OSError as e:
+        sys.exit(f"evalmut: cannot write {path}: {e.strerror or e}")
+
+
 def _load_suite(path: str, lmeval_task=None, lmeval_samples=None):
+    _ADAPTER.clear()
     p = Path(path).resolve()
     if not p.exists():
         sys.exit(f"evalmut: no such suite file: {path}")
-    from .lmeval import load_lmeval_any
+    from .lmeval import is_lmeval_samples, is_lmeval_task, load_lmeval_any
     from .promptfoo import load_any
+    if (lmeval_task or lmeval_samples) and not (is_lmeval_samples(path) or is_lmeval_task(path)):
+        flags = []
+        if lmeval_task:
+            flags.append("--lmeval-task")
+        if lmeval_samples:
+            flags.append("--lmeval-samples")
+        print(f"evalmut: {' and '.join(flags)} ignored; {path} is not an lm-eval samples file "
+              "or task YAML", file=sys.stderr)
     try:
         res = load_lmeval_any(path, lmeval_task, lmeval_samples)
         if res is None:
@@ -109,7 +126,7 @@ def _cmd_run(args) -> int:
             payload[key] = _ADAPTER["result"].to_dict()
         if args.replay:
             try:
-                Path(args.replay).write_text(render_replay_html(payload), encoding="utf-8")
+                _write_output(args.replay, render_replay_html(payload))
             except ValueError as exc:
                 # No rows to step through. Say why, and do not write a page that could be
                 # read as a finished run. HTML and JSON, if also requested, still emit.
@@ -119,7 +136,7 @@ def _cmd_run(args) -> int:
                 print(f"wrote {args.replay}", file=sys.stderr)
                 replay_refused = False
         if args.html:
-            Path(args.html).write_text(render_html(payload), encoding="utf-8")
+            _write_output(args.html, render_html(payload))
             print(f"wrote {args.html}", file=sys.stderr)
         elif args.json:
             print(json.dumps(payload, indent=2))
@@ -157,7 +174,8 @@ def _cmd_witness(args) -> int:
     row supplied a denominator. Missing evidence is a failure, never a default, and a run that
     measured nothing is not a pass.
     """
-    suite, operators = _load_suite(args.suite)
+    suite, operators = _load_suite(args.suite, getattr(args, "lmeval_task", None),
+                                   getattr(args, "lmeval_samples", None))
     ops = tuple(operators) if operators is not None else catalog()
     payload = witness_payload(suite, ops)
     if args.json:
@@ -186,8 +204,7 @@ def _cmd_diff(args) -> int:
     line = headline(counts)
     scores = score_delta(old, new)
     if args.html:
-        Path(args.html).write_text(render_diff_html(changes, counts, line, scores),
-                                   encoding="utf-8")
+        _write_output(args.html, render_diff_html(changes, counts, line, scores))
         print(f"wrote {args.html}", file=sys.stderr)
     else:
         print(line)
@@ -204,7 +221,8 @@ def _cmd_diff(args) -> int:
 
 def _cmd_manifest(args) -> int:
     """Emit, or verify against, the pinned fixture corpus for a suite."""
-    suite, _ = _load_suite(args.suite)
+    suite, _ = _load_suite(args.suite, getattr(args, "lmeval_task", None),
+                           getattr(args, "lmeval_samples", None))
     if args.check:
         committed = json.loads(Path(args.check).read_text(encoding="utf-8"))
         reasons = manifest_diff(committed, suite)
@@ -248,12 +266,22 @@ def _cmd_demo(args) -> int:
     """Run the bundled sample suite. It pairs weak graders with strong ones on purpose, so a
     first run shows every hole class on a suite the user did not have to write."""
     sample = _sample_path()
-    if args.copy:
+    if args.copy is not None:
+        if not str(args.copy).strip():
+            sys.exit("evalmut: --copy needs a file path")
+        ignored = [flag for flag, on in (("--json", args.json), ("--html", args.html),
+                                         ("--short", args.short), ("--all", args.all),
+                                         ("-v", args.verbose), ("--strict", args.strict)) if on]
+        if ignored:
+            print(f"evalmut: {', '.join(ignored)} ignored with --copy", file=sys.stderr)
         dest = Path(args.copy)
-        if dest.exists():
-            sys.exit(f"evalmut: {args.copy} already exists; not overwriting it")
         try:
-            dest.write_text(sample.read_text(encoding="utf-8"), encoding="utf-8")
+            # "x" is exclusive create: it refuses an existing file and a symlink (dangling
+            # or not) without following the link and writing through it.
+            with open(dest, "x", encoding="utf-8") as fh:
+                fh.write(sample.read_text(encoding="utf-8"))
+        except FileExistsError:
+            sys.exit(f"evalmut: {args.copy} already exists; not overwriting it")
         except OSError as e:
             sys.exit(f"evalmut: cannot write {args.copy}: {e.strerror or e}")
         print(f"wrote {args.copy}. Edit it, then: evalmut run {args.copy} -v")
@@ -274,6 +302,7 @@ def _cmd_demo(args) -> int:
 
 
 def main(argv=None) -> int:
+    _ADAPTER.clear()
     ap = argparse.ArgumentParser(prog="evalmut", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -308,7 +337,13 @@ def main(argv=None) -> int:
     dm.set_defaults(fn=_cmd_demo)
 
     wt = sub.add_parser("witness", help="run with a per-row proof the grader was actually entered")
-    wt.add_argument("suite", help="path to a Python file defining `suite`")
+    wt.add_argument("suite", help="path to a Python suite, a promptfoo config or results export, "
+                                 "or an lm-eval samples file (with --lmeval-task) or task YAML "
+                                 "(with --lmeval-samples)")
+    wt.add_argument("--lmeval-task", metavar="YAML",
+                   help="(with an lm-eval samples .jsonl) the task YAML holding the metric and filter settings")
+    wt.add_argument("--lmeval-samples", metavar="JSONL",
+                   help="(with an lm-eval task YAML) the `lm_eval --log_samples` output to read")
     wt.add_argument("--json", action="store_true", help="machine-readable output (all rows)")
     wt.set_defaults(fn=_cmd_witness)
 
@@ -317,7 +352,13 @@ def main(argv=None) -> int:
     o.set_defaults(fn=_cmd_operators)
 
     m = sub.add_parser("manifest", help="emit or verify a suite's pinned fixture corpus")
-    m.add_argument("suite")
+    m.add_argument("suite", help="path to a Python suite, a promptfoo config or results export, "
+                                "or an lm-eval samples file (with --lmeval-task) or task YAML "
+                                "(with --lmeval-samples)")
+    m.add_argument("--lmeval-task", metavar="YAML",
+                   help="(with an lm-eval samples .jsonl) the task YAML holding the metric and filter settings")
+    m.add_argument("--lmeval-samples", metavar="JSONL",
+                   help="(with an lm-eval task YAML) the `lm_eval --log_samples` output to read")
     m.add_argument("--check", metavar="FILE",
                    help="verify the suite still matches this committed manifest (exit 1 if not)")
     m.set_defaults(fn=_cmd_manifest)

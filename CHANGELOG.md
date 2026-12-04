@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.3
+
+Hardening from the 0.1.2 review. Behavior of a well-formed run is unchanged.
+
+- YAML alias trees no longer explode `_join_surrogates`: the walk is skipped when the file has no UTF-16 surrogate escapes, and is memoized by `id()` when it does. A ~1.5 KB nested-alias file finishes quickly.
+- Module-level adapter state is cleared at the start of each `main()` / suite load, so a second `evalmut` call in the same process cannot inherit a previous promptfoo or lm-eval payload.
+- A promptfoo `assert:` or `vars:` (or a results-export `testCase.assert`) that is not a list or mapping is noted and that test is not read, instead of a `TypeError`.
+- `evalmut demo --copy` uses exclusive create (`open(..., "x")`), refuses an empty path, and will not follow a dangling symlink and write through it.
+- `--lmeval-task` / `--lmeval-samples` on a file that is not an lm-eval input, and `--json` / `--html` / `-v` with `demo --copy`, now warn that they were ignored. `witness` and `manifest` help text names the same inputs as `run`, and both accept the lm-eval flags.
+- `--html` (and `--replay`) into a missing directory is a one-line `evalmut:` error.
+- CI and publish workflows pin `actions/checkout` and `actions/setup-python` by commit SHA. The publish build job runs `evalmut demo --strict` from the built wheel.
+
+
 ## 0.1.2
 
 A 30 second first run, and two adapters so evalmut runs on checks you already have.
