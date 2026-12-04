@@ -131,7 +131,7 @@
       "mismatches": 0
     },
     "stamp": {
-      "issuer_commit": "0025c17",
+      "issuer_commit": "9dce64a",
       "code_paths": [
         "evalmut",
         "demos/dogfood_gradecore.py",

@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.2
+
+A 30 second first run, and two adapters so evalmut runs on checks you already have.
+
+`evalmut demo` runs a bundled sample suite.
+
+- `evalmut demo` runs a sample suite shipped inside the package, so a fresh `pip install evalmut` can show a real report with no suite of your own. `demos/` is not in the wheel, so before this the first run needed a clone.
+- `evalmut demo --copy FILE` writes the sample to start from. It refuses to overwrite an existing file.
+- The demo exits 0, since its holes are intentional. `--strict` keeps the run exit code. `evalmut run` is unchanged.
+
+`evalmut run` reads promptfoo configs and results exports.
+
+- `evalmut run promptfooconfig.yaml` turns each deterministic promptfoo assertion into a case whose grader mirrors promptfoo's handler (`equals`, `contains`, `icontains`, `contains-any`, `contains-all`, `icontains-any`, `icontains-all`, `starts-with`, `regex`, `levenshtein`, `is-json` without a schema, `word-count`, and their `not-` forms). A test whose assertions are all mirrored also gets one whole-test case.
+- Reference outputs come only from what promptfoo would grade: `providerOutput`, the rendered prompt under the `echo` provider, an `equals` value, or `evalmut run results.json` on a `promptfoo eval -o` export. With an export, each port is checked against promptfoo's recorded verdict first; a disagreement is left out and counted.
+- Model-graded, script and not-yet-ported assertions, and unsupported features (`transform`, `file://` values, schemas, Nunjucks beyond `{{ var }}`), are skipped and counted by reason. Nothing calls a model or the network.
+- The ports match 2,301 verdicts recorded from promptfoo 0.127.0, including JS regex edges (`$` before a trailing newline, `.` and U+2028, `\s` and `\d` ranges) and astral characters.
+- New optional extra `evalmut[promptfoo]` (PyYAML). YAML scalars are read with the YAML 1.2 core schema, as promptfoo's js-yaml does (`yes` stays a string).
+
+`evalmut run` also reads lm-evaluation-harness runs.
+
+- `evalmut run samples_<task>.jsonl --lmeval-task task.yaml` (or `evalmut run task.yaml --lmeval-samples samples.jsonl`) turns each `exact_match` verdict from an `lm_eval --log_samples` run into a case whose grader mirrors lm-eval: `exact_match` with `ignore_case`, `ignore_punctuation`, `ignore_numbers`, `regexes_to_ignore`, the `generate_until` gold handling, and the `regex`, `take_first`, `remove_whitespace`, `lowercase`, `uppercase` and `map` filters.
+- References are responses lm-eval itself scored as passing. Every port is checked against the recorded verdict and the recorded filter result first; a disagreement is left out and counted.
+- Every other metric, other filters, `process_results`, `doc_to_choice`, `hf_evaluate` and repeats are skipped and counted by reason. Nothing calls a model or the network.
+
+Fixed: malformed adapter input no longer ends in a Python traceback.
+
+- Invalid YAML, a tag PyYAML will not construct (such as `!!python/object`), a self-referencing alias, or a file that is not UTF-8 now ends with a one-line `evalmut:` error. PyYAML's safe loader was already in use, so no tag was ever executed.
+- A promptfoo `tests:` that is not a list, and results-export rows that are not objects, are noted and not read.
+- An lm-eval samples line that is not JSON, or not a JSON object, is an error naming the line. A missing `--lmeval-samples` file is an error. A task YAML that cannot be parsed mirrors nothing and says why, like any other unreadable task YAML.
+- `evalmut demo --copy` into a directory that does not exist is an error instead of a traceback.
+- The README's first-screen sample is now byte-exact `evalmut demo` output, and a test keeps it that way.
+
 ## 0.1.1
 
 An empty suite, and any run where no mutation applied, no longer reports a perfect score.

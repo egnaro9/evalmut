@@ -1,0 +1,12 @@
+dataset_kwargs:
+  data_files:
+    test: docs.jsonl
+dataset_path: json
+doc_to_choice:
+- 'yes'
+- 'no'
+doc_to_target: a
+doc_to_text: '{{q}}'
+output_type: multiple_choice
+task: mc_acc
+test_split: test
