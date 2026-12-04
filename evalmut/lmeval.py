@@ -210,7 +210,7 @@ def _yaml_load_file(path: Path, seen: Optional[set] = None) -> dict:
         import yaml
     except ImportError:  # pragma: no cover
         raise SystemExit("evalmut: reading an lm-eval task needs PyYAML. "
-                         "Install it with: pip install 'evalmut[promptfoo]'")
+                         "Install it with: pip install 'evalmut[lmeval]'")
 
     class Loader(yaml.SafeLoader):
         pass
@@ -244,6 +244,12 @@ def is_lmeval_task(path: str) -> bool:
         return False
     try:
         import yaml
+    except ImportError:
+        # Without PyYAML we cannot tell a promptfoo config from an lm-eval task, so name both.
+        raise SystemExit("evalmut: reading a YAML file (a promptfoo config or an lm-eval task) "
+                         "needs PyYAML. Install it with: pip install 'evalmut[promptfoo]' "
+                         "(or 'evalmut[lmeval]', the same dependency)")
+    try:
         d = yaml.load(Path(path).read_text(encoding="utf-8"),
                       Loader=type("L", (yaml.SafeLoader,), {}))
     except Exception:

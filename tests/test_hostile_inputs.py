@@ -113,3 +113,11 @@ def test_paths_with_spaces_and_unicode(tmp_path, capsys):
 def test_demo_copy_into_missing_directory_is_a_clean_error(tmp_path, capsys):
     msg = _exit_message(["demo", "--copy", str(tmp_path / "nodir" / "x.py")], capsys)
     assert "cannot write" in msg
+
+
+def test_yaml_without_pyyaml_names_both_adapters(tmp_path, monkeypatch, capsys):
+    f = tmp_path / "promptfooconfig.yaml"
+    f.write_text("prompts: ['x']\nproviders: [echo]\ntests: []\n", encoding="utf-8")
+    monkeypatch.setitem(__import__("sys").modules, "yaml", None)   # import yaml -> ImportError
+    msg = _exit_message(["run", str(f)], capsys)
+    assert "needs PyYAML" in msg and "promptfoo config" in msg and "lm-eval task" in msg
