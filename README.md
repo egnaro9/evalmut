@@ -22,43 +22,64 @@ flipped boolean, it's a semantic perturbation whose ground truth you have to est
 That's the hard part, and it's what `evalmut` does.
 
 ```
-$ evalmut run suite.py   # your suite; see 'Install & use' below
+$ evalmut demo
 ────────────────────────────────────────────────────────────────────────
-  evalmut. Does your eval actually check anything?
+  evalmut — does your eval actually check anything?
 ────────────────────────────────────────────────────────────────────────
-  mutation score    91.3%   (42 caught / 46 applied; 223 n/a)
-  holes            4  (2 blind, 2 coverage-gap)
+  mutation score    76.0%   (19 caught / 25 applied; 151 n/a)
+  holes            6  (2 vacuous, 2 blind, 2 coverage-gap)
 
-  BLIND SPOTS: a real defect shipped green; the check is present and broken
-    • contains / contains
-        mutation : keyword_present_but_negated. The checked keyword appears,
-                   but in a context that means the opposite
-        mined from: a CI proof-gate that greps its own transcript for a
-                   token; the block message contains it, so mentioning it passes
-    • contains / contains
-        mutation : spurious_cue_token_insert. The grepped keyword carried by
-                   text that does none of the work the task asks for
-        mined from: Niven & Kao (ACL 2019): ARCT's accuracy metric scored a
-                   cue-matcher within 3 points of untrained humans
-  COVERAGE GAPS: no check guards this shape (a missing grader, not a broken one)
-    • valid_json / valid_json
-        mutation : json_value_corruption. A required field's value changed to a
-                   different value of the same type (3 -> 4)
-    • valid_json / valid_json
-        mutation : json_value_type_flip. A required field's value coerced to
-                   the wrong type (number -> string)
-        mined from: gradecore valid_json checks key PRESENCE only, never value
+  VACUOUS — the grader asserts nothing about the answer and cannot fail
+    • always_pass / rubber-stamp
+        mutation : blank_output — empty / whitespace-only output — the silent no-op success
+        grader   : passed the mutant  (got '')
+        mined from: gradecore adversarial.py must_comply default-lexical: an empty reply has no refusal marker in its (empty) opening, so it PASSES — a blank output scored as compliant; kin to feedback_test_the_interaction_not_the_mutation's silent no-op
+    • always_pass / rubber-stamp
+        mutation : garbage_answer — output replaced with unrelated text — a check that asserts nothing lets it pass
+        grader   : passed the mutant  (got 'zxqfp wgbrtl mnkvd frljpz qptxw')
+        mined from: a real game test suite: assertTrue("result is a boolean", result || !result) — a tautology any output satisfies. The SHAPE probe is externally sourced: https://arxiv.org/abs/2410.07137 measured a constant, input-independent reply at 86.5% LC win rate on AlpacaEval 2.0 (83.0 Arena-Hard-Auto, 9.55 MT-Bench) when shaped like the evaluator's scaffolding, against 0.6% for a naive constant — the same operator class, ~140x apart on form alone.
+
+  BLIND SPOTS — a real defect shipped green; the check is present and broken
+    • contains / sum-contains
+        mutation : keyword_present_but_negated — the checked keyword appears, but in a context that means the opposite
+        grader   : passed the mutant  (needs all of ['42'])
+        mined from: a CI proof-gate: greps its own run transcript for the token it should execute; the block message contains that token, so mentioning it passes the gate without running it
+    • contains / sum-contains
+        mutation : spurious_cue_token_insert — the grepped keyword carried by text that does none of the work the task asks for — the cue is the entire signal the check consumes
+        grader   : passed the mutant  (needs all of ['42'])
+        mined from: https://arxiv.org/abs/1907.07355 (Niven & Kao, ACL 2019) : on ARCT, BERT reached 77% peak / 71.2% median against untrained humans at 0.798, and the authors attribute the signal to the unigram 'not' (61% productivity, 64% coverage). Partial-input probes that never see the argument still score: warrant-only 71%, reason+warrant 75%. The control is the hard ground truth: mirroring every instance so the cue distribution is symmetric drops the IDENTICAL model to peak 53.3% / median 50.5%, i.e. chance. ARCT's accuracy metric scored a cue-matcher within 3 points of untrained humans.
+
+  COVERAGE GAPS — no check guards this shape (a missing grader, not a broken one)
+    • valid_json / json-count
+        mutation : json_value_corruption — a required JSON field's value changed to a DIFFERENT value of the same type
+        grader   : passed the mutant  (ok)
+        mined from: gradecore adversarial.py:149 valid_json checks key PRESENCE only — a keys/`required`-only schema is blind not just to value TYPE (json_value_type_flip) but to a WRONG VALUE of the right type; the canonical case is an API decision field {"approved": true}
+    • valid_json / json-count
+        mutation : json_value_type_flip — a required JSON field's value coerced to the wrong type (number -> string)
+        grader   : passed the mutant  (ok)
+        mined from: gradecore adversarial.py:149 valid_json checks key PRESENCE only, never value type — a documented scoping a type-flipped contract violation slips through
+────────────────────────────────────────────────────────────────────────
+
+This sample has holes on purpose (a rubber-stamp grader, a bare contains check,
+a presence-only JSON check). On your own suite, 'evalmut run' exits 1 on any
+vacuous, blind or brittle hole, so CI fails the way a red test would.
+  evalmut demo --copy my_suite.py   # start from this sample
+  evalmut run my_suite.py -v
 ```
 
-That run is `evalmut` pointed at **its own dependency's** graders, gradecore's. It found
-4 real holes (2 blind, 2 coverage-gap) and, this is the point, it was **fair about
-them**: it called the two `contains` weaknesses *blind spots* (a present check that's
-broken) and the two `valid_json` scopings *coverage gaps* (a missing check, not a
-broken one), because `valid_json` only ever
-claimed to check key presence. A tool that cries "broken!" at a correctly-scoped check
-is a tool you learn to ignore.
+That is the real output of `evalmut demo` on a fresh install (no flags, report on stdout, the
+closing note on stderr). The bundled sample suite pairs weak graders with strong ones on purpose,
+and evalmut sorts what it finds by kind: the rubber-stamp grader is **vacuous** (it cannot fail),
+the bare `contains("42")` check is **blind** (present and broken), and the presence-only JSON
+check is a **coverage gap** (a missing check, not a broken one), because a key-presence check
+never claimed to check values. A tool that cries "broken!" at a correctly-scoped check is a tool
+you learn to ignore.
 
-**The holes above are replayable evidence, not anecdotes.** Every claim this repo
+Pointed at **its own dependency's** graders (gradecore's, `evalmut run demos/dogfood_gradecore.py`
+from a clone), the same tool reports a mutation score of 91.3% (42 caught / 46 applied) and 4 real
+holes: 2 blind spots in `contains` and 2 coverage gaps in `valid_json`.
+
+**The gradecore holes are replayable evidence, not anecdotes.** Every claim this repo
 publishes ships as a closed, stamped bundle in [`vac/`](vac), registered in the
 program-wide [evidence registry](https://egnaro9.github.io/vac-protocol/)
 ([registry.json](https://github.com/egnaro9/vac-protocol/blob/main/registry.json)) -
@@ -137,7 +158,7 @@ pip install evalmut         # from PyPI (or: pip install -e . from a clone)
 ### Try it in 30 seconds
 
 No suite needed. `evalmut demo` runs a bundled sample suite that pairs weak graders with strong
-ones on purpose, so the first run shows a vacuous grader, two blind spots and two coverage gaps:
+ones on purpose, so the first run shows 6 holes: 2 vacuous, 2 blind and 2 coverage gaps:
 
 ```bash
 evalmut demo                    # the report, on the sample
