@@ -1,0 +1,24 @@
+dataset_kwargs:
+  data_files:
+    test: docs.jsonl
+dataset_path: json
+doc_to_target: '{{a}}'
+doc_to_text: '{{q}}'
+filter_list:
+- filter:
+  - function: majority_vote
+  - function: take_first
+  name: vote
+generation_kwargs:
+  until:
+  - '
+
+
+    '
+metric_list:
+- aggregation: mean
+  higher_is_better: true
+  metric: exact_match
+output_type: generate_until
+task: mixed_filters
+test_split: test

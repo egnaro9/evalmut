@@ -234,6 +234,34 @@ metadata:
     tags: [presence_check]
 ```
 
+### Point it at an lm-eval run
+
+If your numbers come from EleutherAI's lm-evaluation-harness, run evalmut on the samples it
+logged, plus the task YAML that holds the metric and filter settings:
+
+```bash
+pip install 'evalmut[lmeval]'             # adds PyYAML
+lm_eval --model hf --model_args pretrained=... --tasks mytask --log_samples --output_path out/
+evalmut run out/.../samples_mytask_<time>.jsonl --lmeval-task mytask.yaml -v
+evalmut run mytask.yaml --lmeval-samples out/.../samples_mytask_<time>.jsonl   # same run
+```
+
+The deterministic metric is `exact_match`, with `ignore_case`, `ignore_punctuation`,
+`ignore_numbers` and `regexes_to_ignore`, mirrored from `lm_eval/api/metrics.py` including numpy's
+fixed-width string behaviour, plus the gold handling for `generate_until` (non-string targets, and
+a list of targets where any one may match). The filters `regex`, `take_first`, `remove_whitespace`,
+`lowercase`, `uppercase` and `map` are mirrored too. Each sample's reference is the model response
+lm-eval itself graded, and only if lm-eval scored it as passing. When the task's filter pipeline
+reproduces the recorded filtered response exactly, evalmut mutates the raw response and re-runs
+the filters and the metric; otherwise it mutates the recorded filtered response and says so.
+
+Everything else is skipped and counted by reason on stderr (and under `lmeval` in `--json`):
+every other metric (`acc`, `acc_norm`, `perplexity`, `bleu`, `f1`, ... need loglikelihoods, a
+model or other code), other filters, `process_results` functions, `doc_to_choice`, `hf_evaluate`,
+several responses per document, and any sample where the port does not reproduce the verdict
+lm-eval recorded. Without the task YAML nothing is graded, because `ignore_case` and the other
+settings are not in the samples file. Nothing is called: no model, no network, no task code.
+
 ### The other three commands
 
 ```bash

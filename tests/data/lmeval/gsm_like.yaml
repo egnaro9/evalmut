@@ -1,0 +1,30 @@
+dataset_kwargs:
+  data_files:
+    test: docs.jsonl
+dataset_path: json
+doc_to_target: '{{a}}'
+doc_to_text: '{{q}}'
+filter_list:
+- filter:
+  - function: regex
+    regex_pattern: '#### (\-?[0-9\.\,]+)'
+  - function: take_first
+  name: strict
+generation_kwargs:
+  until:
+  - '
+
+
+    '
+metric_list:
+- aggregation: mean
+  higher_is_better: true
+  ignore_case: true
+  ignore_punctuation: false
+  metric: exact_match
+  regexes_to_ignore:
+  - ','
+  - \$
+output_type: generate_until
+task: gsm_like
+test_split: test

@@ -5,6 +5,7 @@
     evalmut run suite.py --short        # one line, for CI
     evalmut run promptfooconfig.yaml    # a promptfoo config's deterministic assertions
     evalmut run results.json            # ...graded on a `promptfoo eval -o` export's outputs
+    evalmut run samples.jsonl --lmeval-task t.yaml  # an lm-eval run's exact_match verdicts
     evalmut demo                        # 30 second try: a bundled sample suite, no setup
     evalmut operators                   # list the mined catalog, each with its provenance
     evalmut witness suite.py --json     # same rows, plus per-row proof the grader ran
@@ -37,12 +38,15 @@ from .runner import MutationResult
 _ADAPTER = {}
 
 
-def _load_suite(path: str):
+def _load_suite(path: str, lmeval_task=None, lmeval_samples=None):
     p = Path(path).resolve()
     if not p.exists():
         sys.exit(f"evalmut: no such suite file: {path}")
+    from .lmeval import load_lmeval_any
     from .promptfoo import load_any
-    res = load_any(path)
+    res = load_lmeval_any(path, lmeval_task, lmeval_samples)
+    if res is None:
+        res = load_any(path)
     if res is not None:
         # A promptfoo config or results export: deterministic assertions become cases, the
         # rest are counted by reason on stderr.
@@ -76,7 +80,8 @@ def _result_dict(r: MutationResult) -> dict:
 
 
 def _cmd_run(args) -> int:
-    suite, operators = _load_suite(args.suite)
+    suite, operators = _load_suite(args.suite, getattr(args, "lmeval_task", None),
+                                   getattr(args, "lmeval_samples", None))
     report = run(suite, operators)
     replay_refused = False
 
@@ -97,7 +102,8 @@ def _cmd_run(args) -> int:
             "results": [_result_dict(r) for r in report.results] if args.all else None,
         }
         if "result" in _ADAPTER:
-            payload["promptfoo"] = _ADAPTER["result"].to_dict()
+            key = "lmeval" if type(_ADAPTER["result"]).__name__ == "LmevalResult" else "promptfoo"
+            payload[key] = _ADAPTER["result"].to_dict()
         if args.replay:
             try:
                 Path(args.replay).write_text(render_replay_html(payload), encoding="utf-8")
@@ -268,7 +274,12 @@ def main(argv=None) -> int:
 
     r = sub.add_parser("run", help="run mutations against a suite file")
     r.add_argument("suite", help="path to a Python file defining `suite`, a promptfoo "
-                                 "config (.yaml/.yml), or a promptfoo results export (.json)")
+                                 "config (.yaml/.yml), a promptfoo results export (.json), or an "
+                                 "lm-eval samples file (.jsonl) or task YAML")
+    r.add_argument("--lmeval-task", metavar="YAML",
+                   help="(with an lm-eval samples .jsonl) the task YAML holding the metric and filter settings")
+    r.add_argument("--lmeval-samples", metavar="JSONL",
+                   help="(with an lm-eval task YAML) the `lm_eval --log_samples` output to read")
     r.add_argument("--json", action="store_true", help="machine-readable output")
     r.add_argument("--short", action="store_true", help="one line, for CI")
     r.add_argument("--all", action="store_true", help="(with --json) include every result, not just holes")

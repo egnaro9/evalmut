@@ -16,6 +16,12 @@
 - The ports match 2,301 verdicts recorded from promptfoo 0.127.0, including JS regex edges (`$` before a trailing newline, `.` and U+2028, `\s` and `\d` ranges) and astral characters.
 - New optional extra `evalmut[promptfoo]` (PyYAML). YAML scalars are read with the YAML 1.2 core schema, as promptfoo's js-yaml does (`yes` stays a string).
 
+`evalmut run` also reads lm-evaluation-harness runs.
+
+- `evalmut run samples_<task>.jsonl --lmeval-task task.yaml` (or `evalmut run task.yaml --lmeval-samples samples.jsonl`) turns each `exact_match` verdict from an `lm_eval --log_samples` run into a case whose grader mirrors lm-eval: `exact_match` with `ignore_case`, `ignore_punctuation`, `ignore_numbers`, `regexes_to_ignore`, the `generate_until` gold handling, and the `regex`, `take_first`, `remove_whitespace`, `lowercase`, `uppercase` and `map` filters.
+- References are responses lm-eval itself scored as passing. Every port is checked against the recorded verdict and the recorded filter result first; a disagreement is left out and counted.
+- Every other metric, other filters, `process_results`, `doc_to_choice`, `hf_evaluate` and repeats are skipped and counted by reason. Nothing calls a model or the network.
+
 ## 0.1.1
 
 An empty suite, and any run where no mutation applied, no longer reports a perfect score.

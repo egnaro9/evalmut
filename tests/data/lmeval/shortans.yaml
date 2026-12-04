@@ -1,0 +1,21 @@
+dataset_kwargs:
+  data_files:
+    test: docs.jsonl
+dataset_path: json
+doc_to_target: a
+doc_to_text: '{{q}}'
+generation_kwargs:
+  until:
+  - '
+
+
+    '
+metric_list:
+- aggregation: mean
+  higher_is_better: true
+  ignore_case: true
+  ignore_punctuation: true
+  metric: exact_match
+output_type: generate_until
+task: shortans
+test_split: test

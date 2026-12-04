@@ -1,0 +1,21 @@
+dataset_kwargs:
+  data_files:
+    test: docs.jsonl
+dataset_path: json
+doc_to_target: '{{a}}'
+doc_to_text: '{{q}}'
+filter_list:
+- filter:
+  - function: lowercase
+  - function: remove_whitespace
+  - function: take_first
+  name: clean
+generation_kwargs:
+  until:
+  - '
+
+
+    '
+output_type: generate_until
+task: lower_strip
+test_split: test
