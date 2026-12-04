@@ -13,10 +13,70 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "If true, upload to PyPI after tests, freshness, and build pass. Default is a dry run."
+        type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
+  # Keep these two jobs in sync with ci.yml (same matrix, same pin, same freshness
+  # script). They run here so a release cannot upload unless this SHA itself just
+  # passed tests and bundle-freshness, even if ci.yml never started.
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        # Two ARCHITECTURES, not just two Pythons. ubuntu-latest is x86_64 and
+        # macos-15 is arm64. See ci.yml for the full rationale.
+        os: [ubuntu-latest, macos-15]
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # test_committed_stamp_is_reachable_from_head walks history to
+                           # confirm vac.json's issuer_commit is still an ancestor of HEAD.
+                           # A shallow clone cannot see that, and the check REFUSES rather
+                           # than guessing, so this job needs full history too.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      # gradecore is pinned to the version the committed findings are ABOUT:
+      # the dogfood results are claims about 0.10.0's documented grader
+      # scopings, and a newer gradecore that widens a grader would (rightly)
+      # turn the bundle tests red for the wrong reason here.
+      - run: pip install gradecore==0.10.3 -e . pytest
+      - run: python -m pytest -q
+
+  bundle-freshness:
+    # The battery + emitter re-run must reproduce every committed artifact
+    # and the closed VAC bundle byte-for-byte. `git status --porcelain`
+    # rather than `git diff` so a NEW untracked artifact also fails - a
+    # diff-only gate is blind to files the emitter grew.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the stamp is the last CODE-touching commit; a
+                           # shallow clone collapses that to HEAD and fails
+                           # the byte-identity check on the stamp line alone
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install gradecore==0.10.3 -e .
+      - name: re-run the battery + emitter and require identical committed bytes
+        run: |
+          python emit_vac.py
+          status=$(git status --porcelain -- docs external vac)
+          if [ -n "$status" ]; then
+            echo "$status"
+            git diff -- docs external vac
+            echo "FRESHNESS FAILURE: the committed artifacts/bundle are not what the code re-emits"
+            exit 1
+          fi
+
   build:
     name: build and check the version against the tag
     runs-on: ubuntu-latest
@@ -75,7 +135,13 @@ jobs:
 
   publish:
     name: publish to PyPI
-    needs: [build]
+    # A release always uploads, but only after this SHA's tests and freshness
+    # have passed in THIS workflow. workflow_dispatch is a dry run unless
+    # publish is set true. The needs.*.result checks stay explicit so a later
+    # always() in this if cannot drop the implicit success() and upload anyway.
+    # Use the inputs context (boolean), not github.event.inputs (string).
+    if: ${{ needs.build.result == 'success' && needs.test.result == 'success' && needs['bundle-freshness'].result == 'success' && (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish == true)) }}
+    needs: [build, test, bundle-freshness]
     runs-on: ubuntu-latest
     environment:
       name: pypi
