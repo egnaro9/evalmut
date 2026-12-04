@@ -6,11 +6,14 @@ jobs:
     strategy:
       matrix:
         # Two ARCHITECTURES, not just two Pythons. ubuntu-latest is x86_64 and
-        # macos-14 is arm64, and the results this repo publishes are claims about
+        # macos-15 is arm64, and the results this repo publishes are claims about
         # deterministic scorers: a float that agrees on one and not the other is a
         # fact worth failing on, not an environment quirk to shrug at. One OS twice
         # cannot see that class at all.
-        os: [ubuntu-latest, macos-14]
+        # macos-14 was retired; jobs using it cancel with
+        # "The configuration 'macos-14-arm64-us-default' is not supported".
+        # Keep this matrix in sync with the copy in publish.yml.
+        os: [ubuntu-latest, macos-15]
         python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v7
