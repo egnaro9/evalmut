@@ -34,13 +34,13 @@ jobs:
         os: [ubuntu-latest, macos-15]
         python-version: ["3.11", "3.12"]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0   # test_committed_stamp_is_reachable_from_head walks history to
                            # confirm vac.json's issuer_commit is still an ancestor of HEAD.
                            # A shallow clone cannot see that, and the check REFUSES rather
                            # than guessing, so this job needs full history too.
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: ${{ matrix.python-version }}
       # gradecore is pinned to the version the committed findings are ABOUT:
@@ -57,12 +57,12 @@ jobs:
     # diff-only gate is blind to files the emitter grew.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0   # the stamp is the last CODE-touching commit; a
                            # shallow clone collapses that to HEAD and fails
                            # the byte-identity check on the stamp line alone
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
       - run: pip install gradecore==0.10.3 -e .
@@ -127,6 +127,21 @@ jobs:
           # source tree would answer instead of the wheel and the check would pass regardless.
           cd /tmp
           /tmp/verify/bin/python -c "import importlib.metadata as m, sys; n=sys.argv[1]; print('installed', n, m.version(n))" "$NAME"
+
+          # The packaged demo must run from the wheel (demos/ is not in the package).
+          # --strict keeps the run exit code: the sample has holes, so exit 1 is the
+          # expected success of this smoke test. Any other code means the wheel is broken.
+          set +e
+          /tmp/verify/bin/evalmut demo --strict >/tmp/demo.out 2>/tmp/demo.err
+          demo_code=$?
+          set -e
+          if [ "$demo_code" -ne 1 ]; then
+            echo "expected evalmut demo --strict to exit 1 (sample holes), got $demo_code"
+            cat /tmp/demo.out /tmp/demo.err
+            exit 1
+          fi
+          grep -q "mutation score" /tmp/demo.out
+          echo "ok: evalmut demo --strict from the wheel exited 1 with a report"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

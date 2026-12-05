@@ -1,8 +1,8 @@
 """The promptfoo adapter: ports graded exactly as promptfoo grades, and nothing faked.
 
-The oracle file holds verdicts recorded from `promptfoo eval` 0.127.0 itself (39 assertion forms
-by 59 outputs, including Unicode, astral, trailing-newline and JS-versus-Python regex edges). Every
-port must reproduce every one of them.
+The oracle file holds verdicts recorded from `promptfoo eval` 0.127.0 itself (46 assertion forms
+by 59 outputs, including Unicode, astral, trailing-newline and JS-versus-Python regex edges, plus
+`weight: 0`, `weight: 0.0` and a `weight: 1` control). Every port must reproduce every one of them.
 """
 import json
 from pathlib import Path
@@ -39,7 +39,7 @@ def test_every_port_matches_recorded_promptfoo_verdicts():
             if g(GradeInput(text=o)).passed != (v == "1"):
                 wrong.append((a, o, v))
     assert wrong == []
-    assert len(asserts) * len(outputs) == 2301
+    assert len(asserts) * len(outputs) == 2714
 
 
 @pytest.mark.parametrize("atype,category", [
@@ -210,3 +210,130 @@ def test_cli_run_accepts_a_promptfoo_config(capsys):
     assert code == 1  # the fixture has holes on purpose
     assert out["promptfoo"]["mirrored"] == 8 and out["promptfoo"]["cases"] == 10
     assert out["tally"]["caught"] == 22 and out["tally"]["missed"] == 5
+
+
+def test_weight_zero_is_vacuous_instead_of_a_perfect_score(tmp_path, capsys):
+    # The 0.1.2 bug: a contains check with weight 0 reported 100% / holes none, while
+    # promptfoo 0.127.0 passes any output (including garbage) on that assertion.
+    f = tmp_path / "weight0.yaml"
+    f.write_text(
+        "prompts: ['{{q}}']\nproviders: [echo]\n"
+        "tests:\n"
+        "  - vars: {q: 'call the tool'}\n"
+        "    providerOutput: 'MCP Tool Result: 3 items'\n"
+        "    assert:\n"
+        "      - type: contains\n"
+        "        value: 'MCP Tool Result'\n"
+        "        weight: 0\n",
+        encoding="utf-8",
+    )
+    assert main(["run", str(f), "--short"]) == 1
+    out, err = capsys.readouterr()
+    assert "vacuous=2" in out and "evalmut 0%" in out
+    assert "100%" not in out
+    assert "1 mirrored" in err
+
+
+def test_weight_one_still_catches_mutants(tmp_path, capsys):
+    f = tmp_path / "weight1.yaml"
+    f.write_text(
+        "prompts: ['{{q}}']\nproviders: [echo]\n"
+        "tests:\n"
+        "  - vars: {q: 'call the tool'}\n"
+        "    providerOutput: 'MCP Tool Result: 3 items'\n"
+        "    assert:\n"
+        "      - type: contains\n"
+        "        value: 'MCP Tool Result'\n"
+        "        weight: 1\n",
+        encoding="utf-8",
+    )
+    assert main(["run", str(f), "--short"]) == 0
+    out, _ = capsys.readouterr()
+    assert "vacuous=0" in out and "evalmut 100%" in out
+
+
+def test_js_zero_weight_is_numeric_zero_only():
+    from evalmut.promptfoo import _is_js_zero
+    assert _is_js_zero(0) and _is_js_zero(0.0) and _is_js_zero(-0.0)
+    for v in (1, -1, 2, "0", "0.0", False, True, None, [], {}, "0", 1e-20):
+        assert not _is_js_zero(v), v
+
+
+def test_weight_zero_on_a_results_export_is_vacuous(tmp_path, capsys):
+    # promptfoo records pass: true (and score 0) when the contains check failed but weight is 0.
+    assertion = {"type": "contains", "value": "MCP Tool Result", "weight": 0}
+    f = tmp_path / "results.json"
+    f.write_text(json.dumps({"results": {"results": [{
+        "response": {"output": "zxqfp wgbrtl mnkvd frljpz qptxw"},
+        "testCase": {"description": "weight 0 garbage", "assert": [assertion]},
+        "gradingResult": {"pass": True, "score": 0, "componentResults": [{
+            "pass": True, "score": 0,
+            "reason": 'Expected output to contain "MCP Tool Result"',
+            "assertion": assertion,
+        }]},
+    }]}}), encoding="utf-8")
+    assert main(["run", str(f), "--short"]) == 1
+    out, err = capsys.readouterr()
+    assert "vacuous=" in out and "0%" in out
+    assert "disagrees" not in err.lower()
+
+
+def test_mixed_weight_zero_and_real_assertion(tmp_path, capsys):
+    f = tmp_path / "mixed.yaml"
+    f.write_text(
+        "prompts: ['{{q}}']\nproviders: [echo]\n"
+        "tests:\n"
+        "  - vars: {q: 'x'}\n"
+        "    providerOutput: 'MCP Tool Result: 3 items'\n"
+        "    assert:\n"
+        "      - type: contains\n"
+        "        value: 'MCP Tool Result'\n"
+        "        weight: 0\n"
+        "      - type: equals\n"
+        "        value: 'MCP Tool Result: 3 items'\n",
+        encoding="utf-8",
+    )
+    code = main(["run", str(f), "--json"])
+    err = capsys.readouterr().err
+    assert "3 evalmut cases" in err  # two singles + one composite
+    assert code == 1  # the weight-0 case is vacuous
+
+
+def test_u0000_surrogate_escapes_grade_like_0_1_2(tmp_path, capsys):
+    """A YAML 8-digit surrogate pair must still be rejoined, as in 0.1.2.
+
+    In the config, vars q is the emoji (written as an 8-digit U-escape for U+1F600)
+    and the contains value is that same code point written as a UTF-16 surrogate
+    pair (8-digit U-escapes for U+D83D and U+DE00). 0.1.2 always walked the tree
+    and scored this config 100% (3 caught / 3 applied). The 0.1.3 shortcut only
+    looked for 4-digit u-escapes, skipped the walk, and reported a baseline failure.
+    """
+    f = tmp_path / "u-escape.yaml"
+    f.write_text(
+        "prompts: [\"{{q}}\"]\n"
+        "providers: [echo]\n"
+        "tests:\n"
+        "  - vars: {q: \"smile \\U0001F600 ok\"}\n"
+        "    assert:\n"
+        "      - type: contains\n"
+        "        value: \"\\U0000D83D\\U0000DE00\"\n",
+        encoding="utf-8",
+    )
+    raw = f.read_text(encoding="utf-8")
+    assert r"\U0001F600" in raw and r"\U0000D83D" in raw and r"\U0000DE00" in raw
+    assert main(["run", str(f), "--short"]) == 0
+    out, err = capsys.readouterr()
+    assert "evalmut 100%" in out and "vacuous=0" in out
+    assert "BASELINE" not in out and "1 mirrored" in err
+
+
+def test_surrogate_shortcut_matches_u_and_U0000_high_surrogates():
+    from evalmut.promptfoo import _SURROGATE_ESCAPE
+    assert _SURROGATE_ESCAPE.pattern == r"\\(?:u|U0000)[dD][89aAbB][0-9a-fA-F]{2}"
+    assert _SURROGATE_ESCAPE.search(r'value: "\\uD83D\\uDE00"')
+    assert _SURROGATE_ESCAPE.search(r'value: "\\U0000D83D\\U0000DE00"')
+    assert not _SURROGATE_ESCAPE.search(r'q: "smile \\U0001F600 ok"')
+    # A low surrogate alone is not a high-surrogate escape; one high escape is enough to start the walk.
+    assert not _SURROGATE_ESCAPE.search(r'value: "\\ude00"')
+    assert not _SURROGATE_ESCAPE.search(r'value: "\\U0000DE00"')
+

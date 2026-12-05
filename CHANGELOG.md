@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.3
+
+Hardening from the 0.1.2 review, plus a fix for `weight: 0` in the promptfoo adapter.
+
+- A promptfoo assertion with `weight: 0` is now treated as promptfoo treats it (`src/assertions/index.ts` `applyAssertionWeight`: `weight === 0` forces `pass: true`). In JavaScript that is numeric 0 and 0.0, not the string `"0"` and not `false`; those semantics come from the promptfoo source and are covered by tests. evalmut flags a zero-weight assertion as vacuous instead of reporting a perfect catch rate. The 0.1.2 bug: a `contains` check with `weight: 0` reported 100% / holes none while promptfoo 0.127.0 passed garbage. The oracle fixture gained weight values 0, 0.0 and 1 across 5 assertion types (contains at 0, 0.0 and 1, plus not-contains, equals, regex, and is-json at weight 0; 413 verdicts recorded from promptfoo 0.127.0). The fixture is now 46 assertions by 59 outputs, 2,714 verdicts.
+- YAML alias trees no longer explode `_join_surrogates`: the walk is skipped when the file has no UTF-16 surrogate escapes, and is memoized by `id()` when it does. A ~1.5 KB nested-alias file finishes quickly. The escape detector now also matches 8-digit `\U0000D83D`-style escapes, so a contains check against a surrogate-pair spelling of an emoji grades as it did in 0.1.2.
+- Module-level adapter state is cleared at the start of each `main()` / suite load, so a second `evalmut` call in the same process cannot inherit a previous promptfoo or lm-eval payload.
+- A promptfoo `assert:` or `vars:` (or a results-export `testCase.assert`) that is not a list or mapping is noted and that test is not read, instead of a `TypeError`.
+- `evalmut demo --copy` uses exclusive create (`open(..., "x")`), refuses an empty path, and will not follow a dangling symlink and write through it.
+- `--lmeval-task` / `--lmeval-samples` on a file that is not an lm-eval input, and `--json` / `--html` / `-v` with `demo --copy`, now warn that they were ignored. `witness` and `manifest` help text names the same inputs as `run`, and both accept the lm-eval flags.
+- `--html` (and `--replay`) into a missing directory is a one-line `evalmut:` error.
+- CI and publish workflows pin `actions/checkout` and `actions/setup-python` by commit SHA. The publish build job runs `evalmut demo --strict` from the built wheel.
+
+
 ## 0.1.2
 
 A 30 second first run, and two adapters so evalmut runs on checks you already have.

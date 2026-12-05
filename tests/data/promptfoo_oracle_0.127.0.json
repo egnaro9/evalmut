@@ -1,6 +1,6 @@
 {
  "promptfoo_version": "0.127.0",
- "how": "each (assertion, output) graded by `promptfoo eval` 0.127.0 with providerOutput (blank output via the echo provider); verdicts[i][j] is assertion i on output j",
+ "how": "each (assertion, output) graded by `promptfoo eval` 0.127.0 with providerOutput (blank output via the echo provider); verdicts[i][j] is assertion i on output j; plus weight: 0, weight: 1 and weight: 0.0 forms recorded the same way",
  "assertions": [
   {
    "type": "equals",
@@ -175,6 +175,40 @@
   {
    "type": "word-count",
    "value": "2"
+  },
+  {
+   "type": "contains",
+   "value": "approved",
+   "weight": 0
+  },
+  {
+   "type": "contains",
+   "value": "approved",
+   "weight": 1
+  },
+  {
+   "type": "contains",
+   "value": "approved",
+   "weight": 0.0
+  },
+  {
+   "type": "not-contains",
+   "value": "Berlin",
+   "weight": 0
+  },
+  {
+   "type": "equals",
+   "value": "PONG",
+   "weight": 0
+  },
+  {
+   "type": "regex",
+   "value": "\\w+",
+   "weight": 0
+  },
+  {
+   "type": "is-json",
+   "weight": 0
   }
  ],
  "outputs": [
@@ -277,6 +311,13 @@
   "00000000011000000000000000000000001000000010000000011000000",
   "11100101111111111100011111111111011111111111111111111110111",
   "11111001100111111000011111111111110111111101111111100110111",
-  "00000000100000000000000001000011000011000000001110000000000"
+  "00000000100000000000000001000011000011000000001110000000000",
+  "11111111111111111111111111111111111111111111111111111111111",
+  "00000110000000000000000000000000000000000000000000000000000",
+  "11111111111111111111111111111111111111111111111111111111111",
+  "11111111111111111111111111111111111111111111111111111111111",
+  "11111111111111111111111111111111111111111111111111111111111",
+  "11111111111111111111111111111111111111111111111111111111111",
+  "11111111111111111111111111111111111111111111111111111111111"
  ]
 }
