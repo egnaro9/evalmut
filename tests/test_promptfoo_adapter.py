@@ -298,3 +298,42 @@ def test_mixed_weight_zero_and_real_assertion(tmp_path, capsys):
     assert "3 evalmut cases" in err  # two singles + one composite
     assert code == 1  # the weight-0 case is vacuous
 
+
+def test_u0000_surrogate_escapes_grade_like_0_1_2(tmp_path, capsys):
+    """A YAML 8-digit surrogate pair must still be rejoined, as in 0.1.2.
+
+    In the config, vars q is the emoji (written as an 8-digit U-escape for U+1F600)
+    and the contains value is that same code point written as a UTF-16 surrogate
+    pair (8-digit U-escapes for U+D83D and U+DE00). 0.1.2 always walked the tree
+    and scored this config 100% (3 caught / 3 applied). The 0.1.3 shortcut only
+    looked for 4-digit u-escapes, skipped the walk, and reported a baseline failure.
+    """
+    f = tmp_path / "u-escape.yaml"
+    f.write_text(
+        "prompts: [\"{{q}}\"]\n"
+        "providers: [echo]\n"
+        "tests:\n"
+        "  - vars: {q: \"smile \\U0001F600 ok\"}\n"
+        "    assert:\n"
+        "      - type: contains\n"
+        "        value: \"\\U0000D83D\\U0000DE00\"\n",
+        encoding="utf-8",
+    )
+    raw = f.read_text(encoding="utf-8")
+    assert r"\U0001F600" in raw and r"\U0000D83D" in raw and r"\U0000DE00" in raw
+    assert main(["run", str(f), "--short"]) == 0
+    out, err = capsys.readouterr()
+    assert "evalmut 100%" in out and "vacuous=0" in out
+    assert "BASELINE" not in out and "1 mirrored" in err
+
+
+def test_surrogate_shortcut_matches_u_and_U0000_high_surrogates():
+    from evalmut.promptfoo import _SURROGATE_ESCAPE
+    assert _SURROGATE_ESCAPE.pattern == r"\\(?:u|U0000)[dD][89aAbB][0-9a-fA-F]{2}"
+    assert _SURROGATE_ESCAPE.search(r'value: "\\uD83D\\uDE00"')
+    assert _SURROGATE_ESCAPE.search(r'value: "\\U0000D83D\\U0000DE00"')
+    assert not _SURROGATE_ESCAPE.search(r'q: "smile \\U0001F600 ok"')
+    # A low surrogate alone is not a high-surrogate escape; one high escape is enough to start the walk.
+    assert not _SURROGATE_ESCAPE.search(r'value: "\\ude00"')
+    assert not _SURROGATE_ESCAPE.search(r'value: "\\U0000DE00"')
+

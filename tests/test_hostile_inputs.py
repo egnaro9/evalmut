@@ -137,11 +137,16 @@ def test_yaml_without_pyyaml_names_both_adapters(tmp_path, monkeypatch, capsys):
 
 
 
-def test_nested_yaml_aliases_finish_quickly():
+@pytest.mark.parametrize("escape", [
+    r"\ud83d\ude00",
+    r"\U0000D83D\U0000DE00",
+])
+def test_nested_yaml_aliases_finish_quickly(escape):
     """A ~1.5 KB YAML alias forest must not explode the surrogate-joining walk.
 
     The raw text includes a UTF-16 surrogate escape so the walk actually runs (the
-    common path skips it). Memoization by id() is what keeps this fast.
+    common path skips it). Memoization by id() is what keeps this fast. Both the
+    4-digit and the 8-digit (U0000) spellings are covered.
     """
     import time
     from evalmut.promptfoo import load_yaml
@@ -152,7 +157,7 @@ def test_nested_yaml_aliases_finish_quickly():
     for i in range(1, depth):
         prev, name = names[i - 1], names[i]
         parts.append(f"{name}: &{name} [" + ", ".join([f"*{prev}"] * width) + "]")
-    parts.append('emoji: "\\ud83d\\ude00"')
+    parts.append('emoji: "' + escape + '"')
     text = "\n".join(parts) + "\n"
     # Pad with comments to the size the review asked for, without adding more aliases.
     pad = 1500 - len(text.encode("utf-8"))

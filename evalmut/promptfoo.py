@@ -674,8 +674,8 @@ def _yaml_loader():
 
 
 # A UTF-16 surrogate escape in the raw YAML (js-yaml / promptfoo writes these as
-# "\\uD83D\\uDE00"). Only then does the parsed tree need walking.
-_SURROGATE_ESCAPE = re.compile(r"\\u[dD][89aAbB][0-9a-fA-F]{2}")
+# "\uD83D\uDE00" or "\U0000D83D\U0000DE00"). Only then does the parsed tree need walking.
+_SURROGATE_ESCAPE = re.compile(r"\\(?:u|U0000)[dD][89aAbB][0-9a-fA-F]{2}")
 
 
 def _join_surrogates(v: Any, *, _seen: Optional[dict[int, Any]] = None) -> Any:
