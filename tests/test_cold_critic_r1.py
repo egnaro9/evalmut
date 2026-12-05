@@ -152,3 +152,25 @@ def test_export_wrong_typed_key_skips_that_row_only(tmp_path, capsys, over, name
     assert f"r1 d: " in err and name in err and "not read" in err
     assert "1 mirrored" in err
     assert code in (0, 1) and out.startswith("evalmut ")
+
+
+# ── witness paths do not depend on where the clone or the venv lives ─────────
+
+def test_pkg_relative_ignores_parent_directories_named_like_the_packages(tmp_path, monkeypatch):
+    import types
+    from evalmut import invocation_witness as iw
+    # A venv inside a clone named evalmut, as `git clone .../evalmut && python -m venv .venv`.
+    site = tmp_path / "evalmut" / ".venv" / "lib" / "python3.12" / "site-packages"
+    gc = site / "gradecore"
+    gc.mkdir(parents=True)
+    (gc / "__init__.py").write_text("")
+    (gc / "graders.py").write_text("")
+    em = tmp_path / "gradecore" / "src" / "evalmut"   # and a clone dir named gradecore
+    em.mkdir(parents=True)
+    (em / "__init__.py").write_text("")
+    (em / "runner.py").write_text("")
+    fake = {"gradecore": types.SimpleNamespace(__file__=str(gc / "__init__.py")),
+            "evalmut": types.SimpleNamespace(__file__=str(em / "__init__.py"))}
+    monkeypatch.setattr(iw.sys, "modules", {**iw.sys.modules, **fake})
+    assert iw._pkg_relative(str(gc / "graders.py")) == "gradecore/graders.py"
+    assert iw._pkg_relative(str(em / "runner.py")) == "evalmut/runner.py"
