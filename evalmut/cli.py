@@ -91,6 +91,18 @@ def _load_suite(path: str, lmeval_task=None, lmeval_samples=None):
         sys.exit(f"evalmut: error loading {path}: {type(e).__name__}: {e}")
 
 
+def _forced_pass() -> int:
+    """weight-0 assertions in the adapter input that evalmut could not mirror. Each one can
+    never fail a promptfoo test, so each one is a vacuous check the run must not call clean."""
+    return getattr(_ADAPTER.get("result"), "forced_pass", 0)
+
+
+def _say_forced_pass(n: int) -> None:
+    print(f"evalmut: {n} assertion(s) have weight 0 on a type evalmut does not mirror. promptfoo "
+          "always passes them, so they can never fail a test: vacuous checks. Failing the gate.",
+          file=sys.stderr)
+
+
 def _result_dict(r: MutationResult) -> dict:
     d = dataclasses.asdict(r)
     d["polarity"] = r.polarity.value
@@ -141,9 +153,16 @@ def _cmd_run(args) -> int:
         elif args.json:
             print(json.dumps(payload, indent=2))
     elif args.short:
-        print(render_short(report))
+        line = render_short(report)
+        if _forced_pass():
+            line += f" forced_pass={_forced_pass()}"
+        print(line)
     else:
         print(render(report, verbose=args.verbose))
+
+    forced = _forced_pass()
+    if forced:
+        _say_forced_pass(forced)
 
     # An empty suite, or one where no operator could apply, measured nothing. The report
     # above withholds the score. Fail the gate: a green exit would call that a pass.
@@ -158,7 +177,8 @@ def _cmd_run(args) -> int:
     # ones); vacuous / blind / error / brittle do.
     serious = (report.vacuous or report.blind_spots or report.errors
                or report.brittle_spots)
-    return 1 if (replay_refused or serious or getattr(report, "baseline_failures", ())) else 0
+    return 1 if (replay_refused or serious or forced
+                 or getattr(report, "baseline_failures", ())) else 0
 
 
 def _cmd_witness(args) -> int:
@@ -187,7 +207,10 @@ def _cmd_witness(args) -> int:
     # score is None when the witnessed population has no denominator. `run` already fails
     # that case. Witness must not exit 0 and let CI treat an empty suite as clean.
     unmeasured = payload["score"] is None
-    return 1 if (unmeasured or payload["incomplete"] or serious
+    forced = _forced_pass()
+    if forced:
+        _say_forced_pass(forced)
+    return 1 if (unmeasured or payload["incomplete"] or serious or forced
                  or payload["baseline_failures"]) else 0
 
 

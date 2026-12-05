@@ -57,6 +57,9 @@ NOT_PORTED = "deterministic type not ported yet"
 FEATURE = "unsupported feature on a supported type"
 INVALID = "promptfoo itself would reject this assertion"
 NO_REFERENCE = "no reference output to mutate"
+# Not a neutral skip: these assertions can never fail, so any of them fails the run's gate.
+FORCED_PASS = ("weight 0 on a type evalmut does not mirror: promptfoo always passes it, "
+               "so it can never fail a test (vacuous; fails the gate)")
 
 _MODEL_GRADED_TYPES = {
     "llm-rubric", "model-graded-closedqa", "model-graded-factuality", "factuality",
@@ -91,6 +94,12 @@ def _js_string(v: Any) -> str:
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, int):
+        # A YAML or JSON integer is a JS Number in promptfoo, exact only up to 2**53. Past that,
+        # String(1234567890123456789) is "1234567890123456800", so str(v) would grade a different
+        # check than the one promptfoo runs. Skip it rather than guess the rounding.
+        if abs(v) > 2 ** 53:
+            raise Unsupported(FEATURE, f"integer {v} is past 2**53, where a JS Number is not exact "
+                                       "(quote it in the config to keep every digit)")
         return str(v)
     if isinstance(v, float):
         if math.isnan(v):
@@ -439,8 +448,19 @@ def port_assertion(assertion: Any, variables: dict) -> PortedAssertion:
     `applyAssertionWeight` forces `pass: true` (`weight === 0`). The port does the same, so a
     zero-weight check is vacuous rather than a perfect catcher of every mutant.
     """
-    pa = _port_assertion(assertion, variables)
-    if isinstance(assertion, dict) and _is_js_zero(assertion.get("weight")):
+    zero = isinstance(assertion, dict) and _is_js_zero(assertion.get("weight"))
+    try:
+        pa = _port_assertion(assertion, variables)
+    except Unsupported as e:
+        # promptfoo forces the pass AFTER the handler runs, so the handler's own result does not
+        # matter: a model-graded, script or unported assertion with weight 0 can never fail a test
+        # either. Counting it as "not ported" would hide a check that asserts nothing, so it gets
+        # its own category, and that category fails the gate. An assertion promptfoo itself
+        # rejects is not forced to pass, so it keeps its INVALID skip.
+        if zero and e.category != INVALID:
+            raise Unsupported(FORCED_PASS, f"{assertion['type']} has weight 0 ({e.reason})") from None
+        raise
+    if zero:
         atype = assertion["type"]
         gid = f"promptfoo:{atype}"
 
@@ -749,6 +769,11 @@ class AdapterResult:
     def skip_counts(self) -> Counter:
         return Counter(s.category for s in self.skipped)
 
+    @property
+    def forced_pass(self) -> int:
+        """Assertions that promptfoo always passes (weight 0) and evalmut could not mirror."""
+        return sum(1 for s in self.skipped if s.category == FORCED_PASS)
+
     def summary_lines(self) -> list[str]:
         lines = [f"promptfoo input {self.path}: {self.tests_total} tests, "
                  f"{self.assertions_total} assertions; {self.assertions_ported} mirrored, "
@@ -771,6 +796,7 @@ class AdapterResult:
             "cases": len(self.cases),
             "references": dict(self.references),
             "skipped": dict(self.skip_counts()),
+            "forced_pass": self.forced_pass,
             "skipped_detail": [s.__dict__ for s in self.skipped],
             "notes": list(self.notes),
         }
@@ -896,6 +922,12 @@ def load_promptfoo(path: str, *, composite: bool = True) -> AdapterResult:
             continue
         res.tests_total += 1
         label = f"t{ti}" + (f" {test['description']}" if isinstance(test.get("description"), str) else "")
+        bad = _first_bad_shape((("options", test.get("options")),
+                                ("metadata", test.get("metadata")),
+                                ("defaultTest.metadata", default.get("metadata"))))
+        if bad:
+            res.notes.append(f"{label}: {bad}; test not read")
+            continue
         # evaluator/engine.ts prepareTestCaseForEval: how defaultTest merges into a test.
         d_opts = default.get("options") if isinstance(default.get("options"), dict) else {}
         opts = {**d_opts, **(test.get("options") or {})}
@@ -1034,6 +1066,18 @@ def is_promptfoo_results(path: str) -> bool:
         and isinstance(d["results"].get("results"), list)
 
 
+def _first_bad_shape(checks) -> Optional[str]:
+    """The first (name, value) whose value is present but not a mapping, as a note fragment.
+
+    A wrong-typed key used to end the whole file with a leaked `TypeError` or `AttributeError`
+    that named neither the test nor the key. Like `assert` and `vars`, it now skips that one test.
+    """
+    for name, value in checks:
+        if value is not None and not isinstance(value, dict):
+            return f"{name} is a {type(value).__name__}, not a mapping"
+    return None
+
+
 def load_promptfoo_results(path: str, *, composite: bool = True) -> AdapterResult:
     """Use the outputs a real `promptfoo eval` produced as references. Each row carries the
     provider's output and promptfoo's own verdict per assertion (gradingResult.componentResults),
@@ -1054,6 +1098,20 @@ def load_promptfoo_results(path: str, *, composite: bool = True) -> AdapterResul
         if raw_assert is not None and not isinstance(raw_assert, list):
             res.notes.append(
                 f"{label}: testCase.assert is a {type(raw_assert).__name__}, not a list; not read")
+            continue
+        bad = _first_bad_shape((("response", row.get("response")),
+                                ("vars", row.get("vars")),
+                                ("testCase.vars", tc.get("vars")),
+                                ("testCase.options", tc.get("options")),
+                                ("testCase.metadata", tc.get("metadata")),
+                                ("gradingResult", row.get("gradingResult"))))
+        components = ((row.get("gradingResult") or {}).get("componentResults")
+                      if not bad else None)
+        if not bad and components is not None and not (
+                isinstance(components, list) and all(isinstance(c, dict) for c in components)):
+            bad = "gradingResult.componentResults is not a list of objects"
+        if bad:
+            res.notes.append(f"{label}: {bad}; not read")
             continue
         asserts = list(raw_assert or [])
         res.assertions_total += len(asserts)
