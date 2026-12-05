@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       # gradecore is pinned to the version the committed findings are ABOUT:
-      # the dogfood results are claims about 0.10.0's documented grader
+      # the dogfood results are claims about 0.10.3's documented grader
       # scopings, and a newer gradecore that widens a grader would (rightly)
       # turn the bundle tests red for the wrong reason here.
       - run: pip install gradecore==0.10.3 -e '.[promptfoo]' pytest
