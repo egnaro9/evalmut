@@ -1,5 +1,8 @@
 name: evalmut
 on: [push, pull_request]
+# Least privilege: every job here only reads the repository.
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ${{ matrix.os }}
@@ -58,3 +61,63 @@ jobs:
             echo "FRESHNESS FAILURE: the committed artifacts/bundle are not what the code re-emits"
             exit 1
           fi
+
+  wheel-smoke:
+    # Build the wheel and run the packaged demo from a clean venv, outside the
+    # checkout, on every push and PR. This mirrors the smoke step in
+    # publish.yml's build job, so a broken wheel shows up here long before a
+    # release tries to upload it. publish.yml also checks the installed version
+    # and runs only --strict; this job also checks that plain demo exits 0.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade build
+      - run: python -m build
+      - name: the built wheel must install and run the demo with the documented exit codes
+        run: |
+          set -euo pipefail
+          python -m venv /tmp/verify
+          # gradecore is pinned to the same version the test job uses, so this job goes red
+          # only for a broken wheel, not because a new gradecore was released.
+          /tmp/verify/bin/pip install --no-cache-dir dist/*.whl gradecore==0.10.3
+          # cd out of the checkout first so the source tree cannot answer for the wheel.
+          cd /tmp
+
+          # README: "The demo exits 0 because its holes are intentional."
+          set +e
+          /tmp/verify/bin/evalmut demo >/tmp/demo.out 2>/tmp/demo.err
+          demo_code=$?
+          set -e
+          if [ "$demo_code" -ne 0 ]; then
+            echo "expected evalmut demo to exit 0, got $demo_code"
+            cat /tmp/demo.out /tmp/demo.err
+            exit 1
+          fi
+          grep -q "mutation score" /tmp/demo.out || {
+            echo "evalmut demo exited 0 but printed no mutation score"
+            cat /tmp/demo.out /tmp/demo.err
+            exit 1
+          }
+          echo "ok: evalmut demo from the wheel exited 0 with a report"
+
+          # README: "Use evalmut demo --strict to keep that exit code." The sample
+          # has holes, so exit 1 is the expected success here. Any other code
+          # means the wheel is broken.
+          set +e
+          /tmp/verify/bin/evalmut demo --strict >/tmp/demo.out 2>/tmp/demo.err
+          demo_code=$?
+          set -e
+          if [ "$demo_code" -ne 1 ]; then
+            echo "expected evalmut demo --strict to exit 1 (sample holes), got $demo_code"
+            cat /tmp/demo.out /tmp/demo.err
+            exit 1
+          fi
+          grep -q "mutation score" /tmp/demo.out || {
+            echo "evalmut demo --strict exited 1 but printed no mutation score"
+            cat /tmp/demo.out /tmp/demo.err
+            exit 1
+          }
+          echo "ok: evalmut demo --strict from the wheel exited 1 with a report"
