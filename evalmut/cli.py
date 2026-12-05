@@ -30,8 +30,8 @@ from pathlib import Path
 
 from . import catalog, run
 from .report import render, render_short
-from .manifest import diff_against as manifest_diff, suite_manifest
-from .diff import diff_runs, headline, score_delta, summarize
+from .manifest import diff_against as manifest_diff, manifest_problem, suite_manifest
+from .diff import diff_runs, export_problem, headline, score_delta, summarize
 from .invocation_witness import render_witness_short, witness_payload
 from .replay_html import render_replay_html
 from .report_html import render_diff_html, render_html
@@ -128,6 +128,12 @@ def _load_suite(path: str, lmeval_task=None, lmeval_samples=None):
     p = Path(path).resolve()
     from .lmeval import is_lmeval_samples, is_lmeval_task, load_lmeval_any
     from .promptfoo import load_any
+    if lmeval_samples and is_lmeval_samples(path):
+        print(f"evalmut: --lmeval-samples ignored; {path} is itself the samples file "
+              "(pass the task YAML with --lmeval-task)", file=sys.stderr)
+    elif lmeval_task and is_lmeval_task(path):
+        print(f"evalmut: --lmeval-task ignored; {path} is itself the task YAML "
+              "(pass the samples file with --lmeval-samples)", file=sys.stderr)
     if (lmeval_task or lmeval_samples) and not (is_lmeval_samples(path) or is_lmeval_task(path)):
         flags = []
         if lmeval_task:
@@ -165,19 +171,35 @@ def _load_suite(path: str, lmeval_task=None, lmeval_samples=None):
         spec.loader.exec_module(mod)
         if not hasattr(mod, "suite"):
             sys.exit(f"evalmut: {path} must define `suite` (a list of EvalCase)")
-        return list(mod.suite), (list(mod.operators) if hasattr(mod, "operators") else None)
+        suite = list(mod.suite)
+        operators = list(mod.operators) if hasattr(mod, "operators") else None
     except Exception as e:  # a raising import or a non-iterable `suite` shouldn't dump a raw traceback
         sys.exit(f"evalmut: error loading {path}: {type(e).__name__}: {e}")
+    from .case import EvalCase
+    for i, c in enumerate(suite, 1):
+        if not isinstance(c, EvalCase):
+            sys.exit(f"evalmut: {path}: suite item {i} is {type(c).__name__}, not an EvalCase")
+        if not isinstance(c.name, str) or not c.name:
+            sys.exit(f"evalmut: {path}: suite item {i} has name {c.name!r}; a case name must be a "
+                     "non-empty string")
+        if not callable(c.grader):
+            sys.exit(f"evalmut: {path}: case {c.name!r} has a grader that is not callable")
+    names = [c.name for c in suite]
+    dup = next((n for n in names if names.count(n) > 1), None)
+    if dup is not None:
+        sys.exit(f"evalmut: {path}: two cases are named {dup!r}; names identify cases in diffs "
+                 "and manifests, so they must be unique")
+    return suite, operators
 
 
 def _forced_pass() -> int:
-    """weight-0 assertions in the adapter input that evalmut could not mirror. Each one can
+    """weight-0 assertions in the adapter input that evalmut did not grade. Each one can
     never fail a promptfoo test, so each one is a vacuous check the run must not call clean."""
     return getattr(_ADAPTER.get("result"), "forced_pass", 0)
 
 
 def _say_forced_pass(n: int) -> None:
-    print(f"evalmut: {n} assertion(s) have weight 0 on a type evalmut does not mirror. promptfoo "
+    print(f"evalmut: {n} assertion(s) have weight 0 and were not graded by evalmut. promptfoo "
           "always passes them, so they can never fail a test: vacuous checks. Failing the gate.",
           file=sys.stderr)
 
@@ -195,8 +217,9 @@ def _cmd_run(args) -> int:
                                    getattr(args, "lmeval_samples", None))
     report = run(suite, operators)
     replay_refused = False
+    forced = _forced_pass()
 
-    if args.json or args.html or args.replay:
+    if args.json or args.html is not None or args.replay is not None:
         payload = {
             # None, not 1.0, when nothing was applied: Tally.score is arithmetic, Tally.scored
             # is the permission to publish it (see tests/test_zero_denominator.py).
@@ -211,13 +234,17 @@ def _cmd_run(args) -> int:
             },
             "baseline_failures": [str(b) for b in getattr(report, "baseline_failures", ())],
             "results": [_result_dict(r) for r in report.results] if args.all else None,
+            "forced_pass": forced,
         }
         if "result" in _ADAPTER:
             key = "lmeval" if type(_ADAPTER["result"]).__name__ == "LmevalResult" else "promptfoo"
             payload[key] = _ADAPTER["result"].to_dict()
         if args.replay:
             try:
-                _write_output(args.replay, render_replay_html(payload))
+                # The replay page steps through every row, so it always gets them, with or
+                # without --all (which only controls whether --json prints them).
+                rows = [_result_dict(r) for r in report.results]
+                _write_output(args.replay, render_replay_html({**payload, "results": rows}))
             except ValueError as exc:
                 # No rows to step through. Say why, and do not write a page that could be
                 # read as a finished run. HTML and JSON, if also requested, still emit.
@@ -226,7 +253,7 @@ def _cmd_run(args) -> int:
             else:
                 print(f"wrote {args.replay}", file=sys.stderr)
                 replay_refused = False
-        if args.html:
+        if args.html is not None:
             _write_output(args.html, render_html(payload))
             print(f"wrote {args.html}", file=sys.stderr)
         if args.json:
@@ -239,9 +266,8 @@ def _cmd_run(args) -> int:
             line += f" forced_pass={_forced_pass()}"
         print(line)
     else:
-        print(render(report, verbose=args.verbose))
+        print(render(report, verbose=args.verbose, forced_pass=forced))
 
-    forced = _forced_pass()
     if forced:
         _say_forced_pass(forced)
 
@@ -299,10 +325,16 @@ def _cmd_diff(args) -> int:
     """Compare two `evalmut run --json --all` exports."""
     old = _read_json(args.old, "run export")
     new = _read_json(args.new, "run export")
-    if not (old.get("results") and new.get("results")):
-        sys.exit("evalmut: both exports must include per-row results (run with --json --all). "
-                 "A diff from the holes lists alone cannot see a MISSED become n/a, which is "
-                 "the transition most worth catching.")
+    for path, d in ((args.old, old), (args.new, new)):
+        why = export_problem(d)
+        if why:
+            print(f"evalmut: {path} is not an evalmut run export: {why}", file=sys.stderr)
+            return 2
+    if not old["results"] or not new["results"]:
+        empty = args.old if not old["results"] else args.new
+        print(f"evalmut: {empty} has no result rows: that run applied no mutation, so there is "
+              "nothing to compare (it is not a pass)", file=sys.stderr)
+        return 2
     changes = diff_runs(old, new)
     counts = summarize(changes)
     line = headline(counts)
@@ -329,6 +361,10 @@ def _cmd_manifest(args) -> int:
                            getattr(args, "lmeval_samples", None))
     if args.check:
         committed = _read_json(args.check, "manifest")
+        why = manifest_problem(committed)
+        if why:
+            print(f"evalmut: {args.check} is not an evalmut manifest: {why}", file=sys.stderr)
+            return 2
         reasons = manifest_diff(committed, suite)
         if reasons:
             print(f"evalmut: {args.suite} is NOT the corpus pinned in {args.check}",
@@ -434,7 +470,8 @@ def main(argv=None) -> int:
     r.add_argument("--all", action="store_true", help="(with --json) include every result, not just holes")
     r.add_argument("-v", "--verbose", action="store_true", help="per-grader table + mutant previews")
     r.add_argument("--replay", metavar="FILE",
-                   help="write a watchable step-by-step replay of this run (carries script)")
+                   help="write a watchable step-by-step replay of this run (carries script; "
+                        "it always holds every row, so --all is not needed)")
     r.add_argument("--html", metavar="FILE",
                    help="write a standalone read-only HTML rendering of this run")
     r.set_defaults(fn=_cmd_run)
@@ -490,6 +527,17 @@ def main(argv=None) -> int:
         sys.stdout.reconfigure(errors="backslashreplace")
 
     args = ap.parse_args(argv)
+    for attr, flag in (("html", "--html"), ("replay", "--replay"), ("check", "--check"),
+                       ("lmeval_task", "--lmeval-task"), ("lmeval_samples", "--lmeval-samples")):
+        v = getattr(args, attr, None)
+        if v is not None and not str(v).strip():
+            print(f"evalmut: {flag} needs a file path", file=sys.stderr)
+            return 2
+    if getattr(args, "html", None) and getattr(args, "replay", None) and \
+            os.path.abspath(args.html) == os.path.abspath(args.replay):
+        print("evalmut: --html and --replay name the same file; one would overwrite the other",
+              file=sys.stderr)
+        return 2
     return args.fn(args)
 
 

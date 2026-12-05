@@ -128,8 +128,9 @@ transformation the grader's own tokenizer re-read differently, a decline-gate on
 carried and its siblings didn't. The early rounds fixed the bulk (a dozen at the peak);
 by round six the tool-fault false positives on a well-formed suite reached **zero** and
 held through rounds seven and eight, which surfaced only gate-symmetry issues that bite a
-misdeclared case, never a well-formed one. The regression tests (`test_D1`–`D4`,
-`test_P2A`–`P2K`, `test_P3F1`–`F8`, `test_P4_*`, `test_P5_*`, `test_P6_*`, `test_P7_*`) pin
+misdeclared case, never a well-formed one. The regression tests (`test_D1` to `D4`,
+`test_P2A` to `P2K`, `test_P3F1` to `F3`, `test_P3F5`, `test_P3F7`, `test_P3F8`, `test_P4_*`,
+`test_P5_*`, `test_P6_*`, `test_P7_*`) pin
 every one. The through-line is a single invariant:
 **an operator asserts a hole only where it can recompute the graded property against the
 grader's real acceptance condition; everywhere else it declines.**
@@ -293,7 +294,9 @@ evalmut manifest suite.py --check fixtures.json # verify it has not moved
 
 `--html` writes one self-contained file that opens from a file path. `--html`, `--replay` and
 `diff --html` refuse to write through a symlink or into anything that is not a regular file; an
-existing regular file is replaced, and evalmut says so on stderr. It leads with the holes
+existing regular file is replaced, and evalmut says so on stderr. Only the last path component
+is checked: a symlinked parent directory is followed like any other directory, so do not point
+these flags into a directory someone else controls. It leads with the holes
 rather than the score, because a percentage reads as a grade while the actionable fact is that
 two checks are broken.
 

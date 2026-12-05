@@ -30,6 +30,7 @@ filtered response and says so.
 from __future__ import annotations
 
 import json
+import math
 import re
 import string
 from collections import Counter
@@ -51,6 +52,7 @@ NOT_PORTED = "metric not ported (needs loglikelihood, a model, or other code)"
 FEATURE = "unsupported feature"
 NO_PARAMS = "metric settings unknown (pass the task YAML)"
 NO_REFERENCE = "no usable reference output"
+MALFORMED = "the sample has a field of the wrong type (not read)"
 
 _DEFAULT_REGEX = r"#### (\-?[0-9\.\,]+)"
 
@@ -199,13 +201,48 @@ def apply_chain(chain: list, raw: list):
     return v
 
 
+def _a(v) -> str:
+    n = type(v).__name__
+    return ("an " if n[:1] in "aeiou" else "a ") + n
+
+
 # ── task YAML ──────────────────────────────────────────────────────────────────
 
 class _Func(str):
     """A `!function` tag: code the adapter never imports or runs."""
 
 
-def _yaml_load_file(path: Path, seen: Optional[set] = None) -> dict:
+MAX_INCLUDE_DEPTH = 16
+MAX_TASK_BYTES = 1 << 20
+
+
+def _read_task_text(path: Path) -> str:
+    """Read one task YAML (or an `include:` target) safely: a fifo would block forever and
+    /dev/zero would fill memory, so only a regular file of bounded size is read."""
+    import os
+    import stat
+    try:
+        st = os.stat(path)
+    except OSError as e:
+        raise ValueError(f"cannot read {path}: {e.strerror or e}")
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError(f"{path} is not a regular file")
+    if st.st_size > MAX_TASK_BYTES:
+        raise ValueError(f"{path} is larger than {MAX_TASK_BYTES} bytes; not a task YAML")
+    with open(path, "rb") as fh:
+        data = fh.read(MAX_TASK_BYTES + 1)
+    if len(data) > MAX_TASK_BYTES:
+        raise ValueError(f"{path} is larger than {MAX_TASK_BYTES} bytes; not a task YAML")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise ValueError(f"{path} is not UTF-8: {e}")
+
+
+MAX_INCLUDE_FILES = 64
+
+
+def _yaml_load_file(path: Path, seen: Optional[tuple] = None, budget: Optional[list] = None) -> dict:
     try:
         import yaml
     except ImportError:  # pragma: no cover
@@ -217,11 +254,17 @@ def _yaml_load_file(path: Path, seen: Optional[set] = None) -> dict:
 
     Loader.add_constructor("!function", lambda l, n: _Func(l.construct_scalar(n)))
     path = path.resolve()
-    seen = set() if seen is None else seen
+    seen = () if seen is None else seen  # the include chain from the root to here
+    budget = [MAX_INCLUDE_FILES] if budget is None else budget  # files read in total
     if path in seen:
         raise ValueError(f"include cycle at {path}")
-    seen.add(path)
-    cfg = yaml.load(path.read_text(encoding="utf-8"), Loader=Loader)
+    if len(seen) >= MAX_INCLUDE_DEPTH:
+        raise ValueError(f"include chain deeper than {MAX_INCLUDE_DEPTH} files at {path}")
+    budget[0] -= 1
+    if budget[0] < 0:
+        raise ValueError(f"more than {MAX_INCLUDE_FILES} task files in one include tree")
+    seen = seen + (path,)
+    cfg = yaml.load(_read_task_text(path), Loader=Loader)
     if not isinstance(cfg, dict):
         raise ValueError(f"{path} is not a YAML mapping")
     if "include" not in cfg:
@@ -229,8 +272,10 @@ def _yaml_load_file(path: Path, seen: Optional[set] = None) -> dict:
     includes = cfg.pop("include")
     merged: dict = {}
     for inc in includes if isinstance(includes, list) else [includes]:
+        if not isinstance(inc, str):
+            raise ValueError(f"{path}: include entry is {_a(inc)}, not a path")
         ip = Path(inc) if Path(inc).is_absolute() else path.parent / inc
-        base = _yaml_load_file(ip, seen)
+        base = _yaml_load_file(ip, seen, budget)
         base.pop("task_list", None)
         merged.update(base)
     merged.update(cfg)
@@ -250,8 +295,7 @@ def is_lmeval_task(path: str) -> bool:
                          "needs PyYAML. Install it with: pip install 'evalmut[promptfoo]' "
                          "(or 'evalmut[lmeval]', the same dependency)")
     try:
-        d = yaml.load(Path(path).read_text(encoding="utf-8"),
-                      Loader=type("L", (yaml.SafeLoader,), {}))
+        d = yaml.load(_read_task_text(Path(path)), Loader=type("L", (yaml.SafeLoader,), {}))
     except Exception:
         try:
             # `!function` tags need a constructor to parse at all
@@ -434,16 +478,43 @@ def load_lmeval(samples_path: str, task_path: Optional[str]) -> LmevalResult:
         res.tests_total += 1
         doc_id = row.get("doc_id")
         fname = row.get("filter", "none")
-        label = f"{task_label} doc {doc_id} [{fname}]"
+        label = f"{task_label} doc {doc_id if isinstance(doc_id, (int, str)) else '?'}"
+        if not isinstance(fname, str):
+            label += " [?]"
+        else:
+            label += f" [{fname}]"
         metrics = row.get("metrics") or []
         if not isinstance(metrics, list):
             res.notes.append(f"{label}: `metrics` is not a list; sample not read")
             continue
         res.assertions_total += len(metrics)
         for m in metrics:
-            if m != "exact_match":
+            if not isinstance(m, str):
+                res.skipped.append(Skip(label, "?", MALFORMED, f"a metric name is {_a(m)}"))
+            elif m != "exact_match":
                 res.skipped.append(Skip(label, m, NOT_PORTED, f"metric '{m}'"))
         if "exact_match" not in metrics:
+            continue
+        bad = None
+        if not isinstance(fname, str):
+            bad = f"`filter` is {_a(fname)}, not a string"
+        else:
+            for key in ("arguments", "resps", "filtered_resps"):
+                v = row.get(key)
+                if v is not None and not isinstance(v, list):
+                    bad = f"`{key}` is {_a(v)}, not a list"
+                    break
+        gold0 = row.get("target")
+        if not bad and not (gold0 is None or isinstance(gold0, (str, int, float))
+                            and not isinstance(gold0, bool)
+                            or isinstance(gold0, list) and all(isinstance(g, str) for g in gold0)):
+            bad = f"`target` is {_a(gold0)}, not a string, number or list of strings"
+        theirs0 = row.get("exact_match")
+        if not bad and isinstance(theirs0, float) and not math.isfinite(theirs0):
+            bad = f"the recorded exact_match is {theirs0!r}"
+        if bad:
+            res.notes.append(f"{label}: {bad}; sample not read")
+            res.skipped.append(Skip(label, "exact_match", MALFORMED, bad))
             continue
         if ts is None:
             res.skipped.append(Skip(label, "exact_match", NO_PARAMS, "no task YAML"))
@@ -475,10 +546,9 @@ def load_lmeval(samples_path: str, task_path: Optional[str]) -> LmevalResult:
             res.skipped.append(Skip(label, "exact_match", FEATURE, getattr(e, "reason", str(e))))
             continue
         theirs = row.get("exact_match")
-        if theirs is not None and not isinstance(theirs, (int, float)):
+        if theirs is not None and (not isinstance(theirs, (int, float)) or isinstance(theirs, bool)):
             res.skipped.append(Skip(label, "exact_match", FEATURE,
-                                    f"the recorded exact_match is a {type(theirs).__name__}, "
-                                    "not a number"))
+                                    f"the recorded exact_match is {_a(theirs)}, not a number"))
             continue
         if theirs is not None and float(theirs) != ours:
             res.skipped.append(Skip(label, "exact_match", DISAGREES, f"ours={ours} lm-eval={theirs}"))

@@ -21,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0   # test_committed_stamp_is_reachable_from_head walks history to
                            # confirm vac.json's issuer_commit is still an ancestor of HEAD.
                            # A shallow clone cannot see that, and the check REFUSES rather
@@ -32,7 +33,7 @@ jobs:
       # the dogfood results are claims about 0.10.3's documented grader
       # scopings, and a newer gradecore that widens a grader would (rightly)
       # turn the bundle tests red for the wrong reason here.
-      - run: pip install gradecore==0.10.3 -e '.[promptfoo]' pytest
+      - run: pip install gradecore==0.10.3 -e '.[promptfoo]' pytest==9.2.0
       - run: python -m pytest -q
 
   bundle-freshness:
@@ -44,6 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0   # the stamp is the last CODE-touching commit; a
                            # shallow clone collapses that to HEAD and fails
                            # the byte-identity check on the stamp line alone
@@ -71,10 +73,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
-      - run: python -m pip install --upgrade build
+      - run: python -m pip install build==1.6.1
       - run: python -m build
       - name: the built wheel must install and run the demo with the documented exit codes
         run: |

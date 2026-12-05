@@ -133,11 +133,11 @@ def _row(**over):
 
 
 @pytest.mark.parametrize("over,name", [
-    ({"response": 5}, "response is a int"),
+    ({"response": 5}, "response is an int"),
     ({"response": "hi"}, "response is a str"),
     ({"vars": [1]}, "vars is a list"),
     ({"tc_vars": [1]}, "testCase.vars is a list"),
-    ({"tc_options": 5}, "testCase.options is a int"),
+    ({"tc_options": 5}, "testCase.options is an int"),
     ({"tc_metadata": "x"}, "testCase.metadata is a str"),
     ({"gradingResult": "x"}, "gradingResult is a str"),
     ({"components": [1]}, "componentResults is not a list of objects"),

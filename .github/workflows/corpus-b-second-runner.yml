@@ -58,7 +58,10 @@ jobs:
       - name: Install pinned dependencies
         run: |
           set -euo pipefail
-          pip install gradecore==0.10.2 -e . pytest
+          # gradecore stays at 0.10.2 here on purpose, unlike ci.yml (0.10.3). This manual
+          # runner reproduces a sealed study; moving its grader library is a change to the study
+          # environment that needs its own dispatched run, not a routine pin bump.
+          pip install gradecore==0.10.2 -e . pytest==9.2.0
 
       # The environment record is part of the evidence, not a log line. A cross-run comparison
       # that cannot state which platforms it compared is not a cross-platform result.
