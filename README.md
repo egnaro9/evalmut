@@ -227,7 +227,7 @@ Each deterministic assertion becomes a case whose grader mirrors promptfoo's own
 `icontains-all`, `starts-with`, `regex` (JS RegExp semantics, translated), `levenshtein`,
 `is-json` (no schema) and `word-count`, each with its `not-` form. A test whose assertions
 are all mirrored also gets one case for the whole test, since promptfoo passes a test only when
-every assertion passes. An assertion with `weight: 0` is forced to pass, as in promptfoo (`weight === 0`); evalmut flags it vacuous. The ports reproduce 2,714 verdicts recorded from `promptfoo eval` 0.127.0 (`tests/data/promptfoo_oracle_0.127.0.json`).
+every assertion passes. An assertion with `weight: 0` is forced to pass, as in promptfoo (`weight === 0`), so it can never fail a test. On a mirrored type evalmut grades it as the always-pass check it is; on any other type (model-graded, script, not ported yet) it is counted as `forced_pass` and the run exits 1. The ports reproduce 2,714 verdicts recorded from `promptfoo eval` 0.127.0 (`tests/data/promptfoo_oracle_0.127.0.json`).
 
 evalmut needs a correct output to mutate, and it uses only outputs promptfoo itself would grade:
 a test's `providerOutput`, the rendered prompt when the provider is `echo`, the value of an
@@ -291,7 +291,9 @@ evalmut manifest suite.py > fixtures.json       # pin the fixture corpus
 evalmut manifest suite.py --check fixtures.json # verify it has not moved
 ```
 
-`--html` writes one self-contained file that opens from a file path. It leads with the holes
+`--html` writes one self-contained file that opens from a file path. `--html`, `--replay` and
+`diff --html` refuse to write through a symlink or into anything that is not a regular file; an
+existing regular file is replaced, and evalmut says so on stderr. It leads with the holes
 rather than the score, because a percentage reads as a grade while the actionable fact is that
 two checks are broken.
 
@@ -325,5 +327,5 @@ widening `num_tol` changes what counts as a defect without touching a fixture.
   LLM-as-judge, so a run reproduces exactly.
 - `score.py` / `report.py`. The score, and the holes grouped by how alarming they are.
 
-Built on [`gradecore`](../gradecore), the deterministic no-LLM-judge grading engine. So
+Built on [`gradecore`](https://github.com/egnaro9/gradecore), the deterministic no-LLM-judge grading engine. So
 `evalmut`'s own verdicts are as reproducible as the graders it tests.

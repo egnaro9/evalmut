@@ -174,3 +174,141 @@ def test_pkg_relative_ignores_parent_directories_named_like_the_packages(tmp_pat
     monkeypatch.setattr(iw.sys, "modules", {**iw.sys.modules, **fake})
     assert iw._pkg_relative(str(gc / "graders.py")) == "gradecore/graders.py"
     assert iw._pkg_relative(str(em / "runner.py")) == "evalmut/runner.py"
+
+
+# ── CLI input and output handling ────────────────────────────────────────────
+
+TEMPLATE = str(Path(__file__).resolve().parent.parent / "demos" / "template.py")
+
+
+def _export(tmp_path: Path, capsys, name="old.json") -> Path:
+    main(["run", TEMPLATE, "--json", "--all"])
+    out = capsys.readouterr().out
+    f = tmp_path / name
+    f.write_text(out, encoding="utf-8")
+    return f
+
+
+@pytest.mark.parametrize("body,why", [(None, "no such run export"),
+                                      ("[1]", "not an object"),
+                                      ("not json", "cannot read run export")])
+def test_diff_bad_input_is_a_one_line_error_with_exit_2(tmp_path, capsys, body, why):
+    f = tmp_path / "x.json"
+    if body is not None:
+        f.write_text(body, encoding="utf-8")
+    with pytest.raises(SystemExit) as ex:
+        main(["diff", str(f), str(f)])
+    assert ex.value.code == 2
+    err = capsys.readouterr().err
+    assert why in err and "Traceback" not in err and len(err.strip().splitlines()) == 1
+
+
+def test_manifest_check_missing_file_is_a_one_line_error(tmp_path, capsys):
+    with pytest.raises(SystemExit) as ex:
+        main(["manifest", TEMPLATE, "--check", str(tmp_path / "nope.json")])
+    assert ex.value.code == 2
+    assert "no such manifest" in capsys.readouterr().err
+
+
+def test_diff_exits_1_when_a_missed_case_disappears(tmp_path, capsys):
+    old = _export(tmp_path, capsys)
+    data = json.loads(old.read_text(encoding="utf-8"))
+    missed = [r for r in data["results"] if r["outcome"] == "missed"]
+    assert missed, "the template is expected to have MISSED rows"
+    gone = {r["case_name"] for r in missed}
+    data["results"] = [r for r in data["results"] if r["case_name"] not in gone]
+    data["results"] = data["results"] or [dict(missed[0], case_name="other", outcome="caught")]
+    new = tmp_path / "new.json"
+    new.write_text(json.dumps(data), encoding="utf-8")
+    assert main(["diff", str(old), str(new)]) == 1
+    assert main(["diff", str(old), str(old)]) == 0
+
+
+def test_html_output_refuses_a_symlink_and_keeps_its_target(tmp_path, capsys):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("precious", encoding="utf-8")
+    link = tmp_path / "link.html"
+    link.symlink_to(victim)
+    for flag in ("--html", "--replay"):
+        with pytest.raises(SystemExit) as ex:
+            main(["run", TEMPLATE, flag, str(link), "--all"])
+        assert "symlink" in str(ex.value)
+    assert victim.read_text(encoding="utf-8") == "precious"
+    dangling = tmp_path / "dangling.html"
+    dangling.symlink_to(tmp_path / "victim2.txt")
+    with pytest.raises(SystemExit):
+        main(["run", TEMPLATE, "--html", str(dangling)])
+    assert not (tmp_path / "victim2.txt").exists()
+
+
+def test_html_output_replaces_a_regular_file_and_says_so(tmp_path, capsys):
+    f = tmp_path / "r.html"
+    f.write_text("old", encoding="utf-8")
+    main(["run", TEMPLATE, "--html", str(f)])
+    assert f.read_text(encoding="utf-8").startswith("<!doctype html>")
+    assert "replaced the existing" in capsys.readouterr().err
+    assert [p.name for p in tmp_path.iterdir()] == ["r.html"]  # no temp file left behind
+
+
+def test_json_still_prints_when_html_is_also_requested(tmp_path, capsys):
+    f = tmp_path / "r.html"
+    main(["run", TEMPLATE, "--json", "--html", str(f)])
+    out, err = capsys.readouterr()
+    assert json.loads(out)["tally"]
+    assert f.exists()
+
+
+def test_short_with_json_says_it_was_ignored(capsys):
+    main(["run", TEMPLATE, "--json", "--short"])
+    out, err = capsys.readouterr()
+    json.loads(out)
+    assert "--short ignored" in err
+
+
+def test_a_fifo_is_refused_instead_of_hanging(tmp_path):
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("no fifos on this platform")
+    f = tmp_path / "fifo.yaml"
+    os.mkfifo(f)
+    with pytest.raises(SystemExit) as ex:
+        main(["run", str(f)])
+    assert "not a regular file" in str(ex.value)
+
+
+def test_a_symlink_loop_is_a_one_line_error(tmp_path):
+    a, b = tmp_path / "a.yaml", tmp_path / "b.yaml"
+    a.symlink_to(b)
+    b.symlink_to(a)
+    with pytest.raises(SystemExit) as ex:
+        main(["run", str(a)])
+    assert str(ex.value).startswith("evalmut: ")
+
+
+def test_a_json_that_is_not_an_export_says_why(tmp_path):
+    f = tmp_path / "r.json"
+    f.write_text('{"hello": 1}', encoding="utf-8")
+    with pytest.raises(SystemExit) as ex:
+        main(["run", str(f)])
+    assert "not a promptfoo config" in str(ex.value) and "results.results" in str(ex.value)
+
+
+def test_version_flag(capsys):
+    with pytest.raises(SystemExit) as ex:
+        main(["--version"])
+    assert ex.value.code == 0
+    assert capsys.readouterr().out.startswith("evalmut 0.")
+
+
+def test_lmeval_non_numeric_exact_match_is_skipped_not_a_leaked_error(tmp_path, capsys):
+    task = tmp_path / "t.yaml"
+    task.write_text("task: t\noutput_type: generate_until\nmetric_list:\n"
+                    "  - metric: exact_match\n", encoding="utf-8")
+    s = tmp_path / "samples_t.jsonl"
+    row = {"doc_id": 0, "target": "Paris", "resps": [["Paris"]], "filtered_resps": ["Paris"],
+           "filter": "none", "metrics": ["exact_match"], "exact_match": "yes",
+           "arguments": [["q", {"until": ["\n"]}]]}
+    s.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    main(["run", str(s), "--lmeval-task", str(task), "--short"])
+    err = capsys.readouterr().err
+    assert "error loading" not in err and "could not convert" not in err
+    assert "skipped, unsupported feature: 1" in err

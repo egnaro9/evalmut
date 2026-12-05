@@ -475,6 +475,11 @@ def load_lmeval(samples_path: str, task_path: Optional[str]) -> LmevalResult:
             res.skipped.append(Skip(label, "exact_match", FEATURE, getattr(e, "reason", str(e))))
             continue
         theirs = row.get("exact_match")
+        if theirs is not None and not isinstance(theirs, (int, float)):
+            res.skipped.append(Skip(label, "exact_match", FEATURE,
+                                    f"the recorded exact_match is a {type(theirs).__name__}, "
+                                    "not a number"))
+            continue
         if theirs is not None and float(theirs) != ours:
             res.skipped.append(Skip(label, "exact_match", DISAGREES, f"ours={ours} lm-eval={theirs}"))
             continue

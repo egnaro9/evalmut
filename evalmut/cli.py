@@ -22,7 +22,10 @@ import argparse
 import dataclasses
 import importlib.util
 import json
+import os
+import stat
 import sys
+import tempfile
 from pathlib import Path
 
 from . import catalog, run
@@ -39,18 +42,90 @@ _ADAPTER = {}
 
 
 def _write_output(path: str, text: str) -> None:
-    """Write a report file, or exit with a one-line error (a missing directory, a permission)."""
+    """Write a report file, or exit with a one-line error.
+
+    Never writes through a symlink (dangling or not) and never into a fifo, device or
+    directory: a committed `report.html -> ../somewhere` must not let a CI run overwrite the
+    link's target. An existing regular file is replaced, atomically, and that is said on
+    stderr. The bytes go to a temp file in the same directory and `os.replace` swaps the
+    directory entry, which replaces a link rather than following it even if one appears late.
+    """
     try:
-        Path(path).write_text(text, encoding="utf-8")
+        st = os.lstat(path)
+    except FileNotFoundError:
+        st = None
     except OSError as e:
         sys.exit(f"evalmut: cannot write {path}: {e.strerror or e}")
+    if st is not None and stat.S_ISLNK(st.st_mode):
+        sys.exit(f"evalmut: {path} is a symlink; not writing through it")
+    if st is not None and not stat.S_ISREG(st.st_mode):
+        sys.exit(f"evalmut: {path} exists and is not a regular file; not writing it")
+    d = os.path.dirname(path) or "."
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=".evalmut-", suffix=".tmp", dir=d)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        mask = os.umask(0)
+        os.umask(mask)
+        os.chmod(tmp, 0o666 & ~mask)
+        os.replace(tmp, path)
+        tmp = None
+    except OSError as e:
+        sys.exit(f"evalmut: cannot write {path}: {e.strerror or e}")
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    if st is not None:
+        print(f"evalmut: replaced the existing {path}", file=sys.stderr)
+
+
+def _regular_file(path: str, what: str = "input") -> None:
+    """Exit with a one-line error unless `path` is a readable regular file. A fifo would block
+    the read forever, and a symlink loop raises from Path.resolve with a traceback."""
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        sys.exit(f"evalmut: no such {what} file: {path}")
+    except (OSError, RuntimeError) as e:
+        sys.exit(f"evalmut: cannot read {path}: {getattr(e, 'strerror', None) or e}")
+    if not stat.S_ISREG(st.st_mode):
+        sys.exit(f"evalmut: {path} is not a regular file")
+
+
+def _read_json(path: str, what: str) -> dict:
+    """A JSON object from `path`, or a one-line error with exit code 2 (an input error, so CI can
+    tell it apart from the exit 1 that means a finding)."""
+    try:
+        st = os.stat(path)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("not a regular file")
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        print(f"evalmut: no such {what}: {path}", file=sys.stderr)
+        raise SystemExit(2)
+    except (OSError, RuntimeError, ValueError) as e:
+        why = getattr(e, "strerror", None) or " ".join(str(e).split())
+        print(f"evalmut: cannot read {what} {path}: {why}", file=sys.stderr)
+        raise SystemExit(2)
+    if not isinstance(data, dict):
+        print(f"evalmut: {what} {path} is a JSON {type(data).__name__}, not an object",
+              file=sys.stderr)
+        raise SystemExit(2)
+    return data
 
 
 def _load_suite(path: str, lmeval_task=None, lmeval_samples=None):
     _ADAPTER.clear()
+    _regular_file(path, "suite")
+    for extra, what in ((lmeval_task, "--lmeval-task"), (lmeval_samples, "--lmeval-samples")):
+        if extra and os.path.exists(extra):  # a missing one keeps the adapter's own message
+            _regular_file(extra, what)
     p = Path(path).resolve()
-    if not p.exists():
-        sys.exit(f"evalmut: no such suite file: {path}")
     from .lmeval import is_lmeval_samples, is_lmeval_task, load_lmeval_any
     from .promptfoo import load_any
     if (lmeval_task or lmeval_samples) and not (is_lmeval_samples(path) or is_lmeval_task(path)):
@@ -74,6 +149,10 @@ def _load_suite(path: str, lmeval_task=None, lmeval_samples=None):
         for line in res.summary_lines():
             print(line, file=sys.stderr)
         return res.cases, None
+    if p.suffix.lower() != ".py":
+        sys.exit(f"evalmut: cannot load suite from {path}: it is not a promptfoo config (.yaml), a "
+                 "promptfoo results export (.json with a results.results list), an lm-eval "
+                 "samples file or task YAML, or a Python suite (.py)")
     spec = importlib.util.spec_from_file_location("_evalmut_suite", p)
     if spec is None or spec.loader is None:
         sys.exit(f"evalmut: cannot load suite from {path}")
@@ -150,8 +229,10 @@ def _cmd_run(args) -> int:
         if args.html:
             _write_output(args.html, render_html(payload))
             print(f"wrote {args.html}", file=sys.stderr)
-        elif args.json:
+        if args.json:
             print(json.dumps(payload, indent=2))
+        if args.short:
+            print("evalmut: --short ignored with --json, --html or --replay", file=sys.stderr)
     elif args.short:
         line = render_short(report)
         if _forced_pass():
@@ -216,8 +297,8 @@ def _cmd_witness(args) -> int:
 
 def _cmd_diff(args) -> int:
     """Compare two `evalmut run --json --all` exports."""
-    old = json.loads(Path(args.old).read_text(encoding="utf-8"))
-    new = json.loads(Path(args.new).read_text(encoding="utf-8"))
+    old = _read_json(args.old, "run export")
+    new = _read_json(args.new, "run export")
     if not (old.get("results") and new.get("results")):
         sys.exit("evalmut: both exports must include per-row results (run with --json --all). "
                  "A diff from the holes lists alone cannot see a MISSED become n/a, which is "
@@ -247,7 +328,7 @@ def _cmd_manifest(args) -> int:
     suite, _ = _load_suite(args.suite, getattr(args, "lmeval_task", None),
                            getattr(args, "lmeval_samples", None))
     if args.check:
-        committed = json.loads(Path(args.check).read_text(encoding="utf-8"))
+        committed = _read_json(args.check, "manifest")
         reasons = manifest_diff(committed, suite)
         if reasons:
             print(f"evalmut: {args.suite} is NOT the corpus pinned in {args.check}",
@@ -324,10 +405,20 @@ def _cmd_demo(args) -> int:
     return code if args.strict else 0
 
 
+def _version() -> str:
+    try:
+        from importlib.metadata import version
+        return version("evalmut")
+    except Exception:  # running from a source tree that was never installed
+        from . import __version__
+        return __version__
+
+
 def main(argv=None) -> int:
     _ADAPTER.clear()
     ap = argparse.ArgumentParser(prog="evalmut", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"evalmut {_version()}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     r = sub.add_parser("run", help="run mutations against a suite file")

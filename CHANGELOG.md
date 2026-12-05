@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+Fixes from an independent offline review of 0.1.3.
+
+- `--replay` pages are inert on hostile input. The embedded JSON escapes `<`, `>`, `&`, U+2028 and U+2029, and the page builds every card with `textContent`. Before, a promptfoo test `description` holding `</script>` could run script in the replay page.
+- `weight: 0` on a model-graded, script or not-yet-ported assertion is counted as `forced_pass` (in `--short` and `--json`) and makes `run` and `witness` exit 1. promptfoo always passes such an assertion, and 0.1.3 skipped it as "not ported" and could report 100%.
+- An integer assertion value past 2**53 is skipped as an unsupported feature, because promptfoo compares the rounded JS Number, not the digits in the file.
+- A non-mapping `options` or `metadata` in a config test or `defaultTest`, and a non-mapping `response`, `vars`, `testCase.vars`, `testCase.options`, `testCase.metadata` or `gradingResult` (or a `componentResults` that is not a list of objects) in an export row, skip that one test with a note naming the key, instead of ending the whole file with a leaked exception.
+- `--html`, `--replay` and `diff --html` refuse a symlink (dangling or not) and anything that is not a regular file, write atomically, and say on stderr when they replace an existing file.
+- `--json` is printed when `--html` is also given. `--short` with `--json`, `--html` or `--replay` warns that it was ignored.
+- `evalmut diff` and `evalmut manifest --check` give a one-line `evalmut:` error and exit 2 on a missing, unparseable or non-object file, instead of a traceback.
+- A fifo or other non-regular path is refused instead of hanging, and a symlink loop is a one-line error.
+- A `.json` that is not a results export says what evalmut accepts. An lm-eval sample whose `exact_match` is not a number is skipped instead of ending the file.
+- Witness artifacts name package files from the imported package's own directory, so they no longer change when the clone or the venv lives under a directory named `evalmut` or `gradecore`.
+- New `evalmut --version`.
+- The sdist no longer ships `tests/`, which could not run outside a clone.
+- CI: every action in every workflow is pinned by commit SHA; a new `wheel-smoke` job installs the built wheel and checks the demo exit codes; `ci.yml` runs with `contents: read`. `notes.yml` runs its third-party installs with a read-only token and no persisted credentials, and pushes findings from a separate job that installs nothing.
+
 ## 0.1.3
 
 Hardening from the 0.1.2 review, plus a fix for `weight: 0` in the promptfoo adapter.
