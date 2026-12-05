@@ -5,7 +5,7 @@ and it returns the same holes forever. That makes it useless as a schedule and
 excellent as a tripwire, because any change in the result means something
 underneath it moved.
 
-CI pins `gradecore==0.10.2` on purpose, with the comment "a newer gradecore
+CI pins `gradecore==0.10.3` on purpose, with the comment "a newer gradecore
 that widens a grader would (rightly) change the findings". This does the
 opposite deliberately: it runs the same ported suites against gradecore's
 CURRENT main and reports when the hole set diverges from the committed

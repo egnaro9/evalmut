@@ -67,6 +67,46 @@ class Change:
         return TRANSITIONS[self.kind][2]
 
 
+_OUTCOMES = {"caught", "missed", "flagged", "error", "na"}
+
+
+def export_problem(d: Any) -> str | None:
+    """Why `d` is not an `evalmut run --json --all` export, or None. A diff over a payload of
+    the wrong shape used to end in a traceback or, worse, a silent "Nothing moved"."""
+    if not isinstance(d, dict):
+        return "the top level is not a JSON object"
+    rows = d.get("results")
+    if isinstance(rows, dict) and "results" in rows:
+        return "it is a promptfoo results export, not an evalmut run export"
+    if "corpus_sha256" in d and "cases" in d:
+        return "it is an evalmut manifest, not a run export"
+    if rows is None:
+        return ("it has no per-row results (run with --json --all; a diff from the holes lists "
+                "alone cannot see a MISSED become n/a)")
+    if not isinstance(rows, list):
+        return f"`results` is {type(rows).__name__}, not a list of rows"
+    for i, r in enumerate(rows, 1):
+        if not isinstance(r, dict):
+            return f"results row {i} is not an object"
+        for key in ("case_name", "operator_id"):
+            if not isinstance(r.get(key), str):
+                return f"results row {i} has no string `{key}`"
+        if r.get("outcome") not in _OUTCOMES:
+            return f"results row {i} has outcome {r.get('outcome')!r}, not one of {sorted(_OUTCOMES)}"
+    score = d.get("score")
+    if score is not None and (isinstance(score, bool) or not isinstance(score, (int, float))):
+        return "`score` is not a number or null"
+    tally = d.get("tally")
+    if tally is not None and not isinstance(tally, dict):
+        return "`tally` is not an object"
+    if isinstance(tally, dict) and any(
+            tally.get(k) is not None and (isinstance(tally.get(k), bool)
+                                          or not isinstance(tally.get(k), int))
+            for k in ("caught", "missed", "flagged")):
+        return "`tally` counts are not integers"
+    return None
+
+
 def _index(payload: dict) -> dict[tuple[str, str], str]:
     return {(r.get("case_name"), r.get("operator_id")): r.get("outcome")
             for r in (payload.get("results") or [])}

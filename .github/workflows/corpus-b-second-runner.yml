@@ -26,7 +26,7 @@ jobs:
   second-runner:
     runs-on: ubuntu-latest   # x86_64, distinct from the macOS arm64 primary
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.sealed_commit }}
           fetch-depth: 0     # the seal is anchored to history; a shallow clone cannot check it
@@ -48,35 +48,43 @@ jobs:
           print(f"manifest OK: {d['card_count']} cards, {d['applicable_count']} applicable")
           PY
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.14.1"
 
       - name: Install pinned dependencies
         run: |
           set -euo pipefail
-          pip install gradecore==0.10.2 -e . pytest
+          # gradecore stays at 0.10.2 here on purpose, unlike ci.yml (0.10.3). This manual
+          # runner reproduces a sealed study; moving its grader library is a change to the study
+          # environment that needs its own dispatched run, not a routine pin bump.
+          pip install gradecore==0.10.2 -e . pytest==9.2.0
 
       # The environment record is part of the evidence, not a log line. A cross-run comparison
       # that cannot state which platforms it compared is not a cross-platform result.
       - name: Emit machine-readable environment record
+        # Dispatch inputs reach the script through env, never pasted into the source.
+        env:
+          SEALED_COMMIT: ${{ inputs.sealed_commit }}
+          RUN_ID: ${{ inputs.run_id }}
+          RUNNER_OS_NAME: ${{ runner.os }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, platform, subprocess, hashlib, pathlib
+          import json, os, platform, subprocess, hashlib, pathlib
           def sh(*a):
               return subprocess.run(a, capture_output=True, text=True).stdout.strip()
           lock = pathlib.Path("package-lock.json")
           rec = {
             "os": f"{platform.system()}-{platform.release()}",
-            "runner_image": "${{ runner.os }}", "arch": platform.machine(),
+            "runner_image": os.environ["RUNNER_OS_NAME"], "arch": platform.machine(),
             "node": sh("node", "--version"), "npm": sh("npm", "--version"),
             "python": platform.python_version(),
-            "commit": "${{ inputs.sealed_commit }}",
-            "run_id": "${{ inputs.run_id }}",
+            "commit": os.environ["SEALED_COMMIT"],
+            "run_id": os.environ["RUN_ID"],
             "lockfile_sha256": hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else None,
           }
           pathlib.Path("env_record.json").write_text(json.dumps(rec, indent=2, sort_keys=True))
@@ -108,7 +116,7 @@ jobs:
       - name: Refuse to finish without an environment record
         run: test -s env_record.json
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: corpus-b-second-runner-${{ inputs.run_id }}
           path: |

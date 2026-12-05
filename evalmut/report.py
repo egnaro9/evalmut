@@ -29,7 +29,7 @@ def _pct(t: Tally) -> str:
     return f"{t.score * 100:.0f}%" if t.applied else "  —"
 
 
-def render(report: Report, *, verbose: bool = False) -> str:
+def render(report: Report, *, verbose: bool = False, forced_pass: int = 0) -> str:
     out: list[str] = []
     w = out.append
     t = report.total
@@ -46,7 +46,15 @@ def render(report: Report, *, verbose: bool = False) -> str:
         w(f"  ⚠ undetermined   {len(report.crashing_defects)} defect mutation(s) CRASHED the "
           f"grader (excluded from the score — a crash is not a catch)")
     holes = len(report.holes)
-    if holes == 0 and not t.scored:
+    if forced_pass:
+        # A weight-0 assertion promptfoo always passes is a vacuous check the mutation run never
+        # saw. Never print "none" next to it.
+        w(f"  forced pass      {forced_pass} weight-0 assertion(s) promptfoo always passes, "
+          f"never graded (vacuous; the run is not clean)")
+    if holes == 0 and forced_pass:
+        w("  holes            none among the applied mutations, but the run is NOT clean: "
+          "see forced pass")
+    elif holes == 0 and not t.scored:
         w("  holes            not measured, nothing was applied, so no hole could be found")
     elif holes == 0:
         w("  holes            none — every applied mutation was handled correctly")

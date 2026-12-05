@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.1.4 (date set on release)
+
+Fixes from independent offline reviews of 0.1.3.
+
+Forced passes are never reported as clean.
+
+- An assertion with `weight: 0` is counted as `forced_pass` (in `--short`, `--json` and the HTML report) whenever evalmut does not grade it: a model-graded, script or not-yet-ported type, and also every assertion in a test evalmut skips whole (array vars, `transform` or `postprocess`, an object `providerOutput`, a wildcard prompt filter, no reference output) and in an export row with no string output, a provider error or a transform. `run` and `witness` exit 1 when it is not zero. promptfoo always passes such an assertion, and 0.1.3 skipped it and could report 100%.
+- The text report prints a `forced pass` line and never says `holes none` next to one. The HTML report leads with the forced-pass count instead of "No holes found".
+
+promptfoo adapter.
+
+- JS regex backreferences translate as JS runs them: a backreference to a group that did not take part matches the empty string (`(a)?b\1` matches `b`). A backreference past the group count is a legacy octal escape (`(a)\2` is U+0002, `\01` is U+0001), `\8` and `\9` are the digits, and `\k` with no named group in the pattern is the letter `k`. Shapes Python cannot match the JS way (a backreference before its group closes, or to a group inside a repeated group or a lookbehind) are skipped as unsupported. `tests/data/js_regex_table.json` holds 105 patterns recorded from node 24.
+- YAML scalars were checked against js-yaml 5.5.0, the version promptfoo pins, with promptfoo's own load schema: 96 spellings are in `tests/data/jsyaml_scalars.json`. `0b0`, `-0x0`, `0_0` and `1_0` were already strings, as in js-yaml. Changed: `!!int 0b0` and a signed `!!int -0x1F` now read as numbers, `1e400` stays the string it was written as, and an explicit `!!int` or `!!float` that js-yaml refuses is a YAML error.
+- An integer assertion value past 2**53 is skipped as an unsupported feature, because promptfoo compares the rounded JS Number, not the digits in the file. A float at or above 1e16 prints as JS `String()` prints it (`12345678901234567000`, not `12345678901234567168`).
+- `is-json` output nested deeper than Python's parser can follow is skipped as unsupported, in a config and in an export, instead of reading as a grader that fails its own reference or ending the whole export. An integer of more than 4300 digits is valid JSON, as in JS.
+- A wrong-typed key in a config test or `defaultTest` (`options`, `metadata`, `assert`, `vars`, a `prompts` or `providers` filter that is not a list of strings) skips that test and counts each of its assertions under "the test has a key of the wrong type", with a note naming the key. A wrong-typed export row (`response`, `vars`, `testCase.vars`, `testCase.options`, `testCase.metadata`, `gradingResult`, or a `componentResults` that is not a list of objects) is skipped and counted the same way. A top-level `prompts` that is not a list or string, or a provider `config` that is not a mapping, is noted and the echo provider is not modelled. None of these end the file with a leaked exception.
+
+lm-eval adapter.
+
+- A task YAML and every `include:` target must be a regular file of at most 1 MiB; an include chain deeper than 16 files or a tree of more than 64 files is refused. Before, an include of a fifo hung and an include of `/dev/zero` filled memory. Two includes of the same base file are no longer called a cycle.
+- A sample whose `filter` is not a string, whose `arguments`, `resps` or `filtered_resps` is not a list, whose `target` is not a string, number or list of strings, or whose recorded `exact_match` is NaN or infinite is skipped and counted with a note. A metric name that is not a string is counted, and an `exact_match` that is not a number is skipped.
+
+Commands and output files.
+
+- `evalmut diff` checks both inputs are `evalmut run --json --all` exports (rows with string `case_name` and `operator_id` and a known `outcome`, a numeric or null `score`). A promptfoo results export, a manifest, or any other shape is a one-line error with exit 2. An export with no rows says that run applied nothing.
+- `evalmut manifest --check` checks the file is a manifest (version 1, sha256 digests, a `case_count` that matches, a `corpus_sha256` that matches its own case digests). A run export passed as a manifest is a one-line error with exit 2.
+- A missing, unparseable or non-object file given to `diff` or `manifest --check` is a one-line error with exit 2.
+- A Python suite whose item is not an `EvalCase`, whose case name is not a non-empty string, whose grader is not callable, or with two cases of the same name is a one-line error. A grader that returns something without `.passed` is a baseline failure naming the type, not a traceback.
+- `--replay` always writes every row, so it works without `--all`.
+- `--html`, `--replay` and `diff --html` refuse a symlink (dangling or not) and anything that is not a regular file, write atomically, and say on stderr when they replace an existing file. Only the last path component is checked (see the README).
+- An empty `--html`, `--replay`, `--check`, `--lmeval-task` or `--lmeval-samples` is an error, as is giving `--html` and `--replay` the same file. `--lmeval-samples` with a samples file, or `--lmeval-task` with a task YAML, warns that it was ignored.
+- `--json` is printed when `--html` is also given. `--short` with `--json`, `--html` or `--replay` warns that it was ignored.
+- A fifo or other non-regular path is refused instead of hanging, and a symlink loop is a one-line error.
+- A `.json` that is not a results export says what evalmut accepts. An lm-eval sample whose `exact_match` is not a number is skipped instead of ending the file.
+- The replay page builds every card with `textContent`; its embedded JSON escapes `<`, `>`, `&`, U+2028 and U+2029. Before, a promptfoo test `description` holding `</script>` could run script in the replay page.
+- Witness artifacts name package files from the imported package's own directory, so they no longer change when the clone or the venv lives under a directory named `evalmut` or `gradecore`. Run from an installed package rather than a git checkout, the stamp records `issuer_commit: null`, `dirty: null` and says why, instead of a blank commit and a dirty tree.
+- New `evalmut --version`.
+- The sdist no longer ships `tests/`, which could not run outside a clone.
+
+CI.
+
+- Every action in every workflow is pinned by commit SHA, and the two download-artifact uses name the same release. Build tooling (`build`, `packaging`) and `pytest` are pinned. A `wheel-smoke` job installs the built wheel and checks the demo exit codes. `ci.yml` runs with `contents: read` and does not persist the checkout token. `notes.yml` runs its third-party installs with a read-only token and no persisted credentials, and pushes findings from a separate job that installs nothing.
+- A test runs the freshness gate script from `ci.yml` and `publish.yml` in a scratch repository and requires it to fail on an untracked or changed artifact.
+
 ## 0.1.3
 
 Hardening from the 0.1.2 review, plus a fix for `weight: 0` in the promptfoo adapter.
