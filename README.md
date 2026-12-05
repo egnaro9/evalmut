@@ -227,8 +227,7 @@ Each deterministic assertion becomes a case whose grader mirrors promptfoo's own
 `icontains-all`, `starts-with`, `regex` (JS RegExp semantics, translated), `levenshtein`,
 `is-json` (no schema) and `word-count`, each with its `not-` form. A test whose assertions
 are all mirrored also gets one case for the whole test, since promptfoo passes a test only when
-every assertion passes. The ports reproduce 2,301 verdicts recorded from `promptfoo eval` 0.127.0
-(`tests/data/promptfoo_oracle_0.127.0.json`).
+every assertion passes. An assertion with `weight: 0` is forced to pass, as in promptfoo (`weight === 0`); evalmut flags it vacuous. The ports reproduce 2,714 verdicts recorded from `promptfoo eval` 0.127.0 (`tests/data/promptfoo_oracle_0.127.0.json`).
 
 evalmut needs a correct output to mutate, and it uses only outputs promptfoo itself would grade:
 a test's `providerOutput`, the rendered prompt when the provider is `echo`, the value of an

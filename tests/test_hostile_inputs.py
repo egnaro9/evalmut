@@ -249,3 +249,52 @@ def test_html_into_a_missing_directory_is_a_clean_error(tmp_path, capsys):
     capsys.readouterr()
     msg = _exit_message(["run", str(dest), "--html", str(tmp_path / "nodir" / "r.html")], capsys)
     assert "cannot write" in msg
+
+
+def test_odd_weight_values_do_not_crash_or_count_as_zero(tmp_path, capsys):
+    """weight is only zero when JS would say `=== 0`. Other values must not traceback,
+    and must not wrap the grader into an always-pass."""
+    header = "prompts: ['x']\nproviders: [echo]\n"
+    # A real contains check with a matching reference: weight 0 would be vacuous
+    # (exit 1). These should behave like a normal contains (100%, exit 0).
+    not_zero = {
+        "str0.yaml": "weight: '0'",
+        "str0p0.yaml": "weight: '0.0'",
+        "false.yaml": "weight: false",
+        "true.yaml": "weight: true",
+        "null.yaml": "weight: null",
+        "list.yaml": "weight: []",
+        "map.yaml": "weight: {}",
+        "missing.yaml": "",
+        "one.yaml": "weight: 1",
+        "neg.yaml": "weight: -1",
+        "two.yaml": "weight: 2",
+    }
+    body = (
+        "tests:\n"
+        "  - providerOutput: 'MCP Tool Result: 3'\n"
+        "    assert:\n"
+        "      - type: contains\n"
+        "        value: 'MCP Tool Result'\n"
+    )
+    for name, extra in not_zero.items():
+        f = tmp_path / name
+        text = header + body
+        if extra:
+            text += "        " + extra + "\n"
+        f.write_text(text, encoding="utf-8")
+        code = main(["run", str(f), "--short"])
+        out, err = capsys.readouterr()
+        assert "Traceback" not in err, (name, err)
+        assert code == 0, (name, code, out, err)
+        assert "vacuous=0" in out and "evalmut 100%" in out, (name, out)
+
+    # A number that is zero must still be vacuous, including 0.0 from YAML.
+    for name, extra in (("zero.yaml", "weight: 0"), ("zerodot.yaml", "weight: 0.0")):
+        f = tmp_path / name
+        f.write_text(header + body + "        " + extra + "\n", encoding="utf-8")
+        code = main(["run", str(f), "--short"])
+        out, err = capsys.readouterr()
+        assert "Traceback" not in err, (name, err)
+        assert code == 1 and "vacuous=" in out, (name, code, out)
+

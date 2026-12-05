@@ -2,8 +2,9 @@
 
 ## 0.1.3
 
-Hardening from the 0.1.2 review. Behavior of a well-formed run is unchanged.
+Hardening from the 0.1.2 review, plus a fix for `weight: 0` in the promptfoo adapter.
 
+- A promptfoo assertion with `weight: 0` is now treated as promptfoo treats it (`src/assertions/index.ts` `applyAssertionWeight`: `weight === 0` forces `pass: true`; 0 and 0.0 match, the string `"0"` and `false` do not). evalmut flags it vacuous instead of reporting a perfect catch rate. The 0.1.2 bug: a `contains` check with `weight: 0` reported 100% / holes none while promptfoo 0.127.0 passed garbage. The oracle fixture gained 7 weight forms (413 verdicts recorded from promptfoo 0.127.0); it is now 46 assertions by 59 outputs, 2,714 verdicts.
 - YAML alias trees no longer explode `_join_surrogates`: the walk is skipped when the file has no UTF-16 surrogate escapes, and is memoized by `id()` when it does. A ~1.5 KB nested-alias file finishes quickly.
 - Module-level adapter state is cleared at the start of each `main()` / suite load, so a second `evalmut` call in the same process cannot inherit a previous promptfoo or lm-eval payload.
 - A promptfoo `assert:` or `vars:` (or a results-export `testCase.assert`) that is not a list or mapping is noted and that test is not read, instead of a `TypeError`.

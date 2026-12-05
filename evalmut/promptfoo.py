@@ -424,8 +424,34 @@ def _verdict(passed: bool, gid: str, detail: str) -> Verdict:
                    severity="none" if passed else "med", detail=detail, grader_id=gid)
 
 
+def _is_js_zero(value: Any) -> bool:
+    """JS `=== 0` (assertions/index.ts `applyAssertionWeight`). 0 and 0.0 match; '0' and false do not.
+
+    bool is a subclass of int in Python, so `False == 0` is True here; JS `false === 0` is not.
+    """
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == 0
+
+
 def port_assertion(assertion: Any, variables: dict) -> PortedAssertion:
-    """Build a grader that mirrors promptfoo's handler for one assertion, or raise Unsupported."""
+    """Build a grader that mirrors promptfoo's handler for one assertion, or raise Unsupported.
+
+    `weight: 0` is special in promptfoo: the handler still runs and the score is recorded, but
+    `applyAssertionWeight` forces `pass: true` (`weight === 0`). The port does the same, so a
+    zero-weight check is vacuous rather than a perfect catcher of every mutant.
+    """
+    pa = _port_assertion(assertion, variables)
+    if isinstance(assertion, dict) and _is_js_zero(assertion.get("weight")):
+        atype = assertion["type"]
+        gid = f"promptfoo:{atype}"
+
+        def g(inp: GradeInput) -> Verdict:
+            return _verdict(True, gid, "weight 0: promptfoo records the score but always passes")
+        return PortedAssertion(g, pa.base_type, pa.inverse, pa.expected, pa.grader_family)
+    return pa
+
+
+def _port_assertion(assertion: Any, variables: dict) -> PortedAssertion:
+    """The type-specific port, before `weight: 0` is applied."""
     if not isinstance(assertion, dict):
         raise Unsupported(FEATURE, "assertion given as a string shorthand or file reference")
     atype = assertion.get("type")
