@@ -16,14 +16,14 @@
   "kind": "suite-archetype",
   "id": "demos/dogfood_gradecore.py + external/promptfoo_suite.py under the evalmut mined-operator battery",
   "version": {
-   "evalmut": "0.1.3",
+   "evalmut": "0.1.4",
    "gradecore": "0.10.3",
-   "suites_commit": "ba531a0"
+   "suites_commit": "4f27c29"
   }
  },
  "protocol": {
   "issuer": "egnaro9/evalmut",
-  "issuer_commit": "ba531a0",
+  "issuer_commit": "4f27c29",
   "task": "mined-operator mutation battery over the two committed suites",
   "hashes": {
    "dogfood_suite_sha256": "a91270baa80366b749c15ac9e131aaa2f4ec9802d0534d56c35fcb433f42aa68",
@@ -40,7 +40,7 @@
   },
   {
    "path": "dogfood_gradecore.json",
-   "sha256": "4cccd5e0ce32c3cde7d3c3c9f0332ed260d8bcc4118c91ad7cb36f13328bd09c"
+   "sha256": "b2ad67f073204c41763a07ed8b9e3755c1b3c0a30da3cbf189aa2fff519f2a79"
   },
   {
    "path": "dogfood_gradecore.txt",
@@ -56,7 +56,7 @@
   },
   {
    "path": "promptfoo_ports.json",
-   "sha256": "4ea78e027e88edfa66b164af212139f126cbf266e437bee2015415a8f7bbe371"
+   "sha256": "ef0848312c11978707dcc81ab7b7cb84d0eed2f3bee24b4da8a581e8fca411d2"
   },
   {
    "path": "promptfoo_ports.txt",
@@ -135,10 +135,10 @@
   ]
  },
  "replay": {
-  "issuer_commit": "ba531a0",
+  "issuer_commit": "4f27c29",
   "commands": [
    "git clone https://github.com/egnaro9/evalmut issuer",
-   "git -C issuer checkout ba531a0",
+   "git -C issuer checkout 4f27c29",
    "python -m pip install gradecore==0.10.3 ./issuer",
    "( cd issuer && python emit_vac.py )",
    "for f in dogfood_fixtures.json dogfood_gradecore.txt dogfood_gradecore.json operators.json promptfoo_fixtures.json promptfoo_ports.txt promptfoo_ports.json vac.json; do cmp issuer/vac/$f $f || exit 1; done"
