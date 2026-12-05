@@ -18,12 +18,12 @@
   "version": {
    "evalmut": "0.1.3",
    "gradecore": "0.10.3",
-   "suites_commit": "2224a57"
+   "suites_commit": "b5c99a2"
   }
  },
  "protocol": {
   "issuer": "egnaro9/evalmut",
-  "issuer_commit": "2224a57",
+  "issuer_commit": "b5c99a2",
   "task": "mined-operator mutation battery over the two committed suites",
   "hashes": {
    "dogfood_suite_sha256": "a91270baa80366b749c15ac9e131aaa2f4ec9802d0534d56c35fcb433f42aa68",
@@ -135,10 +135,10 @@
   ]
  },
  "replay": {
-  "issuer_commit": "2224a57",
+  "issuer_commit": "b5c99a2",
   "commands": [
    "git clone https://github.com/egnaro9/evalmut issuer",
-   "git -C issuer checkout 2224a57",
+   "git -C issuer checkout b5c99a2",
    "python -m pip install gradecore==0.10.3 ./issuer",
    "( cd issuer && python emit_vac.py )",
    "for f in dogfood_fixtures.json dogfood_gradecore.txt dogfood_gradecore.json operators.json promptfoo_fixtures.json promptfoo_ports.txt promptfoo_ports.json vac.json; do cmp issuer/vac/$f $f || exit 1; done"
