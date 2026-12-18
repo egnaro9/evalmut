@@ -131,7 +131,7 @@
       "mismatches": 0
     },
     "stamp": {
-      "issuer_commit": "b5c99a2",
+      "issuer_commit": "4f27c29",
       "code_paths": [
         "evalmut",
         "demos/dogfood_gradecore.py",
@@ -260,7 +260,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "d39d4d1cd23333a1",
               "passed": false,
@@ -384,7 +384,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "0dfa47e277ebd7f3",
               "passed": false,
@@ -564,7 +564,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "aeafbbb3f1a5ed6a",
               "passed": false,
@@ -1024,7 +1024,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "a5a3df35fd0e968f",
               "passed": true,
@@ -1540,7 +1540,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "583aaec15bf0a7e4",
               "passed": false,
@@ -1664,7 +1664,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "583aaec15bf0a7e4",
               "passed": false,
@@ -1844,7 +1844,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "583aaec15bf0a7e4",
               "passed": false,
@@ -2304,7 +2304,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "7772edf9333bb9ab",
               "passed": true,
@@ -2820,7 +2820,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "d9197bf1e54ad61a",
               "passed": false,
@@ -2944,7 +2944,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "d9197bf1e54ad61a",
               "passed": false,
@@ -3012,7 +3012,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "107e4cbf978fa064",
               "passed": true,
@@ -3080,7 +3080,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "107e4cbf978fa064",
               "passed": true,
@@ -3148,7 +3148,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "d9197bf1e54ad61a",
               "passed": false,
@@ -3608,7 +3608,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "107e4cbf978fa064",
               "passed": true,
@@ -4124,7 +4124,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "e48e9dd2b60f9564",
               "passed": false,
@@ -4248,7 +4248,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "e48e9dd2b60f9564",
               "passed": false,
@@ -4428,7 +4428,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "e48e9dd2b60f9564",
               "passed": false,
@@ -4888,7 +4888,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "589b2dcbc16ff32a",
               "passed": true,
@@ -5404,7 +5404,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "35c4a7ea5e15caa9",
               "passed": false,
@@ -5472,7 +5472,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "35c4a7ea5e15caa9",
               "passed": false,
@@ -5540,7 +5540,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "35c4a7ea5e15caa9",
               "passed": false,
@@ -5720,7 +5720,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "35c4a7ea5e15caa9",
               "passed": false,
@@ -6180,7 +6180,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "f4fec49b54e62f97",
               "passed": true,
@@ -6360,7 +6360,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "f4fec49b54e62f97",
               "passed": true,
@@ -6708,7 +6708,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "7aefc323e933b704",
               "passed": false,
@@ -6832,7 +6832,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "7aefc323e933b704",
               "passed": false,
@@ -7012,7 +7012,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "7aefc323e933b704",
               "passed": false,
@@ -7472,7 +7472,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "936450a2611dc9a7",
               "passed": true,
@@ -8324,7 +8324,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "ecbbceb12a05003a",
               "passed": false,
@@ -9624,7 +9624,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "71773bb3171ff1d3",
               "passed": false,
@@ -9916,7 +9916,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "47448f84bae4606d",
               "passed": true,
@@ -10936,7 +10936,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "6ea67ed6a0ebe178",
               "passed": false,
@@ -12236,7 +12236,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "e8504f7b1526569e",
               "passed": false,
@@ -12976,7 +12976,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "13e84c796807ffb9",
               "passed": false,
@@ -13100,7 +13100,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "3b8f62831b261b0f",
               "passed": false,
@@ -13280,7 +13280,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "7b5b52e7adc0ea48",
               "passed": false,
@@ -13572,7 +13572,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "d3241aaab6bdd396",
               "passed": true,
@@ -13640,7 +13640,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "d3241aaab6bdd396",
               "passed": true,
@@ -13820,7 +13820,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "d3241aaab6bdd396",
               "passed": true,
@@ -14000,7 +14000,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "08b0111d29121721",
               "passed": false,
@@ -14292,7 +14292,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "623fd1d51685d5c6",
               "passed": false,
@@ -14360,7 +14360,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "f1d179e02e1a90f6",
               "passed": false,
@@ -14540,7 +14540,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "93d2a429a5a6a1e2",
               "passed": false,
@@ -14664,7 +14664,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "93d2a429a5a6a1e2",
               "passed": false,
@@ -14844,7 +14844,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "93d2a429a5a6a1e2",
               "passed": false,
@@ -15248,7 +15248,7 @@
             {
               "call": 1,
               "kind": "return",
-              "site": "evalmut/runner.py:110",
+              "site": "evalmut/runner.py:115",
               "type": "Verdict",
               "repr_sha256": "93d2a429a5a6a1e2",
               "passed": false,

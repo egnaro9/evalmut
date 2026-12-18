@@ -128,8 +128,9 @@ transformation the grader's own tokenizer re-read differently, a decline-gate on
 carried and its siblings didn't. The early rounds fixed the bulk (a dozen at the peak);
 by round six the tool-fault false positives on a well-formed suite reached **zero** and
 held through rounds seven and eight, which surfaced only gate-symmetry issues that bite a
-misdeclared case, never a well-formed one. The regression tests (`test_D1`–`D4`,
-`test_P2A`–`P2K`, `test_P3F1`–`F8`, `test_P4_*`, `test_P5_*`, `test_P6_*`, `test_P7_*`) pin
+misdeclared case, never a well-formed one. The regression tests (`test_D1` to `D4`,
+`test_P2A` to `P2K`, `test_P3F1` to `F3`, `test_P3F5`, `test_P3F7`, `test_P3F8`, `test_P4_*`,
+`test_P5_*`, `test_P6_*`, `test_P7_*`) pin
 every one. The through-line is a single invariant:
 **an operator asserts a hole only where it can recompute the graded property against the
 grader's real acceptance condition; everywhere else it declines.**
@@ -227,7 +228,7 @@ Each deterministic assertion becomes a case whose grader mirrors promptfoo's own
 `icontains-all`, `starts-with`, `regex` (JS RegExp semantics, translated), `levenshtein`,
 `is-json` (no schema) and `word-count`, each with its `not-` form. A test whose assertions
 are all mirrored also gets one case for the whole test, since promptfoo passes a test only when
-every assertion passes. An assertion with `weight: 0` is forced to pass, as in promptfoo (`weight === 0`); evalmut flags it vacuous. The ports reproduce 2,714 verdicts recorded from `promptfoo eval` 0.127.0 (`tests/data/promptfoo_oracle_0.127.0.json`).
+every assertion passes. An assertion with `weight: 0` is forced to pass, as in promptfoo (`weight === 0`), so it can never fail a test. On a mirrored type evalmut grades it as the always-pass check it is; on any other type (model-graded, script, not ported yet) it is counted as `forced_pass` and the run exits 1. The ports reproduce 2,714 verdicts recorded from `promptfoo eval` 0.127.0 (`tests/data/promptfoo_oracle_0.127.0.json`).
 
 evalmut needs a correct output to mutate, and it uses only outputs promptfoo itself would grade:
 a test's `providerOutput`, the rendered prompt when the provider is `echo`, the value of an
@@ -291,7 +292,11 @@ evalmut manifest suite.py > fixtures.json       # pin the fixture corpus
 evalmut manifest suite.py --check fixtures.json # verify it has not moved
 ```
 
-`--html` writes one self-contained file that opens from a file path. It leads with the holes
+`--html` writes one self-contained file that opens from a file path. `--html`, `--replay` and
+`diff --html` refuse to write through a symlink or into anything that is not a regular file; an
+existing regular file is replaced, and evalmut says so on stderr. Only the last path component
+is checked: a symlinked parent directory is followed like any other directory, so do not point
+these flags into a directory someone else controls. It leads with the holes
 rather than the score, because a percentage reads as a grade while the actionable fact is that
 two checks are broken.
 
@@ -325,5 +330,5 @@ widening `num_tol` changes what counts as a defect without touching a fixture.
   LLM-as-judge, so a run reproduces exactly.
 - `score.py` / `report.py`. The score, and the holes grouped by how alarming they are.
 
-Built on [`gradecore`](../gradecore), the deterministic no-LLM-judge grading engine. So
+Built on [`gradecore`](https://github.com/egnaro9/gradecore), the deterministic no-LLM-judge grading engine. So
 `evalmut`'s own verdicts are as reproducible as the graders it tests.

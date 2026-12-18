@@ -57,6 +57,10 @@ NOT_PORTED = "deterministic type not ported yet"
 FEATURE = "unsupported feature on a supported type"
 INVALID = "promptfoo itself would reject this assertion"
 NO_REFERENCE = "no reference output to mutate"
+MALFORMED = "the test has a key of the wrong type (test not read)"
+# Not a neutral skip: these assertions can never fail, so any of them fails the run's gate.
+FORCED_PASS = ("weight 0 and not graded by evalmut: promptfoo always passes it, "
+               "so it can never fail a test (vacuous; fails the gate)")
 
 _MODEL_GRADED_TYPES = {
     "llm-rubric", "model-graded-closedqa", "model-graded-factuality", "factuality",
@@ -91,6 +95,12 @@ def _js_string(v: Any) -> str:
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, int):
+        # A YAML or JSON integer is a JS Number in promptfoo, exact only up to 2**53. Past that,
+        # String(1234567890123456789) is "1234567890123456800", so str(v) would grade a different
+        # check than the one promptfoo runs. Skip it rather than guess the rounding.
+        if abs(v) > 2 ** 53:
+            raise Unsupported(FEATURE, f"integer {v} is past 2**53, where a JS Number is not exact "
+                                       "(quote it in the config to keep every digit)")
         return str(v)
     if isinstance(v, float):
         if math.isnan(v):
@@ -98,7 +108,17 @@ def _js_string(v: Any) -> str:
         if math.isinf(v):
             return "Infinity" if v > 0 else "-Infinity"
         if v == int(v) and abs(v) < 1e21:
-            return str(int(v))
+            r = repr(v)
+            if "e" not in r:
+                return str(int(v))
+            # JS String() prints the shortest round-trip digits, zero padded: String(1.2345e19)
+            # is "12345000000000000000", where int() would print the binary value's exact digits.
+            mant, exp = r.split("e")
+            neg = mant.startswith("-")
+            mant = mant.lstrip("-")
+            whole, _, frac = mant.partition(".")
+            point = len(whole) + int(exp)
+            return ("-" if neg else "") + (whole + frac).ljust(point, "0")
         r = repr(v)
         if "e" in r or "E" in r:
             raise Unsupported(FEATURE, f"number {r} would need JS exponent formatting")
@@ -118,9 +138,20 @@ def _reject_constant(name: str):
     raise _StrictJsonError(name)
 
 
+def _js_number_int(s: str) -> Any:
+    # JSON.parse makes every number a double. Past 15 digits keep the double, which also lifts
+    # Python's 4300-digit int limit (a 5000-digit integer is valid JSON in JS).
+    return int(s) if len(s.lstrip("-")) <= 15 else float(s)
+
+
 def _json_parse(text: str) -> Any:
-    """JSON.parse: Python's json also accepts NaN/Infinity, which JS rejects."""
-    return json.loads(text, parse_constant=_reject_constant)
+    """JSON.parse: Python's json also accepts NaN/Infinity, which JS rejects. Nesting deeper
+    than Python's recursion limit parses in JS, so it is Unsupported here, not 'invalid'."""
+    try:
+        return json.loads(text, parse_constant=_reject_constant, parse_int=_js_number_int)
+    except RecursionError:
+        raise Unsupported(FEATURE, "the output is JSON nested deeper than Python's parser can "
+                                   "follow (JS parses it)")
 
 
 def _deep_strict_equal(a: Any, b: Any) -> bool:
@@ -158,11 +189,78 @@ def _count_groups(p: str) -> int:
     return n
 
 
+def _group_layout(p: str) -> dict:
+    """Where each capturing group starts and ends, and which groups sit inside a repeated group
+    or a lookbehind. A JS quantifier resets the captures inside it on every iteration and
+    Python does not, so a backreference to such a group is not translated."""
+    groups: dict = {}   # number -> (start, end, inside a repeated or lookbehind ancestor)
+    names: dict = {}
+    lookbehinds: list = []  # (start, end)
+    stack: list = []    # [kind, number or None, start]
+    i, in_class, num = 0, False, 0
+    while i < len(p):
+        c = p[i]
+        if c == "\\":
+            i += 2
+            continue
+        if in_class:
+            in_class = c != "]"
+        elif c == "[":
+            in_class = True
+        elif c == "(":
+            kind, gnum = "group", None
+            if p.startswith("(?<=", i) or p.startswith("(?<!", i):
+                kind = "lookbehind"
+            elif p.startswith("(?", i):
+                m = re.match(r"\(\?<([A-Za-z_$][\w$]*)>", p[i:])
+                if m:
+                    num += 1
+                    gnum = num
+                    names[m.group(1)] = num
+                else:
+                    kind = "other"
+            else:
+                num += 1
+                gnum = num
+            stack.append([kind, gnum, i])
+        elif c == ")" and stack:
+            kind, gnum, start = stack.pop()
+            nxt = p[i + 1:i + 2]
+            quantified = nxt in ("*", "+", "?") or bool(re.match(r"\{\d+(,\d*)?\}", p[i + 1:]))
+            if kind == "lookbehind":
+                lookbehinds.append((start, i))
+            if gnum is not None:
+                groups[gnum] = [start, i, False]
+            if quantified or kind == "lookbehind":
+                # every capturing group strictly inside this one is unsafe to backreference
+                for g, rec in groups.items():
+                    if rec[0] > start and rec[1] < i:
+                        rec[2] = True
+        i += 1
+    return {"groups": groups, "names": names, "lookbehinds": lookbehinds}
+
+
+def _check_backref(info: dict, pos: int, num: int, text: str) -> None:
+    rec = info["groups"].get(num)
+    if rec is None:
+        raise Unsupported(FEATURE, f"regex backreference {text} could not be placed")
+    start, end, nested = rec
+    if pos < end:
+        raise Unsupported(FEATURE, f"regex backreference {text} comes before its group closes "
+                                   "(JS matches it as empty; not translated)")
+    if nested:
+        raise Unsupported(FEATURE, f"regex backreference {text} names a group inside a repeated "
+                                   "group or a lookbehind (JS resets those captures; Python keeps them)")
+    if any(lb_s < pos < lb_e for lb_s, lb_e in info["lookbehinds"]):
+        raise Unsupported(FEATURE, f"regex backreference {text} is inside a lookbehind")
+
+
 def translate_js_regex(pattern: str) -> "re.Pattern[str]":
     """Compile a JS regex source (no flags) into a Python pattern with the same matches, or raise
     Unsupported for any construct whose meaning differs and is not translated here."""
     groups = _count_groups(pattern)
     p = _utf16_units(pattern)
+    info = _group_layout(p)
     out: list[str] = []
     i, in_class, class_start = 0, False, 0
     while i < len(p):
@@ -179,15 +277,28 @@ def translate_js_regex(pattern: str) -> "re.Pattern[str]":
                 out.append(f"[^{_JS_WS}]")
             elif n in "dDwWbBnrtfv":
                 out.append("\\" + n)
-            elif n == "0" and not (i + 2 < len(p) and p[i + 2].isdigit()):
+            elif n == "0" and not (i + 2 < len(p) and p[i + 2] in "0123456789"):
                 out.append("\\x00")
-            elif n.isdigit():
-                m = re.match(r"\d+", p[i + 1:])
+            elif n in "0123456789":
+                m = re.match(r"[0-9]+", p[i + 1:])
                 num = int(m.group(0))
-                if in_class or num == 0 or num > groups:
-                    raise Unsupported(FEATURE, f"regex escape \\{m.group(0)} is a legacy octal in JS")
-                out.append(f"(?:\\{num})")
-                i += 1 + len(m.group(0))
+                if not in_class and n != "0" and num <= groups:
+                    # A backreference. JS matches the empty string when the group has not
+                    # captured (did not take part, or comes later); Python fails the match.
+                    # `(?(N)\N)` is Python for exactly that, wherever the group order is plain.
+                    _check_backref(info, i, num, f"\\{num}")
+                    out.append(f"(?({num})\\{num})")
+                    i += 1 + len(m.group(0))
+                    continue
+                # Annex B: not a backreference, so a legacy octal escape, or \8 and \9 as the
+                # digit itself. Consume only the escape's own digits; the rest are literals.
+                if n in "89":
+                    out.append(n)
+                    i += 2
+                    continue
+                o = re.match(r"[0-3][0-7]{0,2}|[4-7][0-7]?", p[i + 1:]).group(0)
+                out.append(f"\\x{int(o, 8):02x}")
+                i += 1 + len(o)
                 continue
             elif n == "x":
                 if not re.fullmatch(r"[0-9a-fA-F]{2}", p[i + 2:i + 4]):
@@ -201,11 +312,17 @@ def translate_js_regex(pattern: str) -> "re.Pattern[str]":
                 out.append(p[i:i + 6])
                 i += 6
                 continue
+            elif n == "k" and not in_class and not info["names"]:
+                out.append("k")  # Annex B: with no named group in the pattern, \k is just "k"
             elif n == "k" and not in_class:
                 m = re.match(r"k<([A-Za-z_$][\w$]*)>", p[i + 1:])
                 if not m:
                     raise Unsupported(FEATURE, "regex \\k without a group name")
-                out.append(f"(?P={m.group(1)})")
+                name = m.group(1)
+                if name not in info["names"]:
+                    raise Unsupported(INVALID, f"regex \\k<{name}> names no group (a SyntaxError in JS)")
+                _check_backref(info, i, info["names"][name], f"\\k<{name}>")
+                out.append(f"(?({name})(?P={name}))")
                 i += 1 + len(m.group(0))
                 continue
             elif n.isascii() and n.isalpha():
@@ -439,8 +556,19 @@ def port_assertion(assertion: Any, variables: dict) -> PortedAssertion:
     `applyAssertionWeight` forces `pass: true` (`weight === 0`). The port does the same, so a
     zero-weight check is vacuous rather than a perfect catcher of every mutant.
     """
-    pa = _port_assertion(assertion, variables)
-    if isinstance(assertion, dict) and _is_js_zero(assertion.get("weight")):
+    zero = isinstance(assertion, dict) and _is_js_zero(assertion.get("weight"))
+    try:
+        pa = _port_assertion(assertion, variables)
+    except Unsupported as e:
+        # promptfoo forces the pass AFTER the handler runs, so the handler's own result does not
+        # matter: a model-graded, script or unported assertion with weight 0 can never fail a test
+        # either. Counting it as "not ported" would hide a check that asserts nothing, so it gets
+        # its own category, and that category fails the gate. An assertion promptfoo itself
+        # rejects is not forced to pass, so it keeps its INVALID skip.
+        if zero and e.category != INVALID:
+            raise Unsupported(FORCED_PASS, f"{assertion['type']} has weight 0 ({e.reason})") from None
+        raise
+    if zero:
         atype = assertion["type"]
         gid = f"promptfoo:{atype}"
 
@@ -652,21 +780,42 @@ def _yaml_loader():
                    r"|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$"),
         list("-+0123456789."))
 
+    # js-yaml 5.5.0 int_core.ts / float_core.ts (the version promptfoo pins). The implicit
+    # patterns above are js-yaml's; an explicit `!!int` also takes a sign on 0b/0o/0x and the
+    # 0b form. A result that is not a finite double does not resolve: an implicit scalar stays
+    # the string it was written as (`1e400` is the string "1e400" in promptfoo).
+    explicit_int = re.compile(r"^[-+]?(?:0b[01]+|0o[0-7]+|0x[0-9a-fA-F]+|[0-9]+)$")
+    explicit_float = re.compile(r"^(?:[-+]?[0-9]+(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?"
+                                r"|[-+]?\.[0-9]+(?:[eE][-+]?[0-9]+)?)$")
+
     def _int(loader, node):
-        s = loader.construct_scalar(node)
-        if s.startswith("0o"):
-            return int(s[2:], 8)
-        if s.startswith("0x"):
-            return int(s[2:], 16)
-        return int(s, 10)
+        raw = loader.construct_scalar(node)
+        if not explicit_int.match(raw):
+            raise yaml.constructor.ConstructorError(
+                None, None, f"cannot resolve {raw!r} as an int", node.start_mark)
+        sign, body = (-1 if raw[0] == "-" else 1), raw.lstrip("+-")
+        base = {"0b": 2, "0o": 8, "0x": 16}.get(body[:2], 10)
+        v = sign * int(body[2:] if base != 10 else body, base)
+        try:
+            float(v)
+        except OverflowError:
+            return raw  # not a finite JS Number: js-yaml leaves the scalar unresolved
+        return v
 
     def _float(loader, node):
-        s = loader.construct_scalar(node).lower()
+        raw = loader.construct_scalar(node)
+        s = raw.lower()
         if s.endswith(".inf"):
             return float("-inf") if s.startswith("-") else float("inf")
         if s == ".nan":
             return float("nan")
-        return float(s)
+        if not explicit_float.match(raw):  # Python's float() also takes "1_0", "inf", " 1"
+            raise yaml.constructor.ConstructorError(
+                None, None, f"cannot resolve {raw!r} as a float", node.start_mark)
+        v = float(s)
+        if math.isinf(v):
+            return raw  # 1e400: js-yaml does not resolve it, so it stays a string
+        return v
 
     CoreLoader.add_constructor("tag:yaml.org,2002:int", _int)
     CoreLoader.add_constructor("tag:yaml.org,2002:float", _float)
@@ -732,6 +881,18 @@ class Skip:
     reason: str
 
 
+def _skip(res: "AdapterResult", label: str, a: Any, cat: str, why: str) -> None:
+    """Record a skipped assertion. A skip must never hide a forced pass: an assertion with
+    `weight: 0` can never fail a promptfoo test whatever evalmut does with the rest of the test,
+    so it is counted as FORCED_PASS (which fails the gate) on every skip route."""
+    if (isinstance(a, dict) and _is_js_zero(a.get("weight")) and isinstance(a.get("type"), str)
+            and a.get("type") and cat not in (INVALID, FORCED_PASS, MALFORMED)):
+        res.skipped.append(Skip(label, a["type"], FORCED_PASS, f"{a['type']} has weight 0 ({why})"))
+        return
+    t = a.get("type", "?") if isinstance(a, dict) else str(a)
+    res.skipped.append(Skip(label, t, cat, why))
+
+
 @dataclass
 class AdapterResult:
     path: str
@@ -748,6 +909,11 @@ class AdapterResult:
 
     def skip_counts(self) -> Counter:
         return Counter(s.category for s in self.skipped)
+
+    @property
+    def forced_pass(self) -> int:
+        """Assertions that promptfoo always passes (weight 0) and evalmut could not mirror."""
+        return sum(1 for s in self.skipped if s.category == FORCED_PASS)
 
     def summary_lines(self) -> list[str]:
         lines = [f"promptfoo input {self.path}: {self.tests_total} tests, "
@@ -771,6 +937,7 @@ class AdapterResult:
             "cases": len(self.cases),
             "references": dict(self.references),
             "skipped": dict(self.skip_counts()),
+            "forced_pass": self.forced_pass,
             "skipped_detail": [s.__dict__ for s in self.skipped],
             "notes": list(self.notes),
         }
@@ -795,6 +962,8 @@ def _prompts(cfg: dict) -> tuple[list[dict], Optional[str]]:
         raw = [raw]
     if isinstance(raw, dict):
         return [], "prompts given as a mapping"
+    if not isinstance(raw, list):
+        return [], f"prompts is {_a(raw)}, not a list or string"
     out = []
     for p in raw:
         if isinstance(p, str):
@@ -827,8 +996,12 @@ def _is_echo_only(cfg: dict) -> bool:
         pid = p if isinstance(p, str) else (p.get("id") if isinstance(p, dict) else None)
         if pid != "echo":
             return False
-        if isinstance(p, dict) and (p.get("transform") or (p.get("config") or {}).get("transformResponse")):
-            return False
+        if isinstance(p, dict):
+            conf = p.get("config")
+            if conf is not None and not isinstance(conf, dict):
+                return False  # a wrong-typed config: not a plain echo provider we can model
+            if p.get("transform") or (conf or {}).get("transformResponse"):
+                return False
     return True
 
 
@@ -874,17 +1047,21 @@ def load_promptfoo(path: str, *, composite: bool = True) -> AdapterResult:
         res.notes.append("tests are loaded from a file (" + tests + "); only inline tests are read")
         tests = []
     elif not isinstance(tests, list):
-        res.notes.append(f"tests is a {type(tests).__name__}, not a list; no tests were read")
+        res.notes.append(f"tests is {_a(tests)}, not a list; no tests were read")
         tests = []
     default = cfg.get("defaultTest") or {}
     if isinstance(default, str):
         res.notes.append("defaultTest is loaded from a file; its assertions were not read")
         default = {}
     elif not isinstance(default, dict):
-        res.notes.append(f"defaultTest is a {type(default).__name__}, not a mapping; ignored")
+        res.notes.append(f"defaultTest is {_a(default)}, not a mapping; ignored")
         default = {}
     if isinstance(cfg.get("scenarios"), list) and cfg["scenarios"]:
         res.notes.append("scenarios are not expanded; only top-level tests are read")
+    provs = cfg.get("providers")
+    if isinstance(provs, list) and any(isinstance(p, dict) and p.get("config") is not None
+                                       and not isinstance(p.get("config"), dict) for p in provs):
+        res.notes.append("a provider's config is not a mapping; the echo provider is not modelled")
     echo = _is_echo_only(cfg)
     prompts, prompt_problem = _prompts(cfg) if echo else ([], None)
     if echo and prompt_problem:
@@ -896,18 +1073,39 @@ def load_promptfoo(path: str, *, composite: bool = True) -> AdapterResult:
             continue
         res.tests_total += 1
         label = f"t{ti}" + (f" {test['description']}" if isinstance(test.get("description"), str) else "")
+
+        def malformed(why: str) -> None:
+            # Counted, not silent: every assertion we can see in the test is a MALFORMED skip.
+            res.notes.append(f"{label}: {why}; test not read")
+            seen = [x for src in (default.get("assert"), test.get("assert"))
+                    if isinstance(src, list) for x in src]
+            res.assertions_total += len(seen)
+            for a in seen:
+                _skip(res, label, a, MALFORMED, why)
+
+        bad = _first_bad_shape((("options", test.get("options")),
+                                ("metadata", test.get("metadata")),
+                                ("defaultTest.options", default.get("options")),
+                                ("defaultTest.metadata", default.get("metadata"))))
+        if not bad:
+            bad = _first_bad_filter((("prompts", test.get("prompts")),
+                                     ("providers", test.get("providers")),
+                                     ("defaultTest.prompts", default.get("prompts")),
+                                     ("defaultTest.providers", default.get("providers"))))
+        if bad:
+            malformed(bad)
+            continue
         # evaluator/engine.ts prepareTestCaseForEval: how defaultTest merges into a test.
-        d_opts = default.get("options") if isinstance(default.get("options"), dict) else {}
+        d_opts = default.get("options") or {}
         opts = {**d_opts, **(test.get("options") or {})}
         disable_default = opts.get("disableDefaultAsserts") is True
         raw_assert = test.get("assert")
         if raw_assert is not None and not isinstance(raw_assert, list):
-            res.notes.append(f"{label}: assert is a {type(raw_assert).__name__}, not a list; test not read")
+            malformed(f"assert is {_a(raw_assert)}, not a list")
             continue
         raw_default_assert = default.get("assert")
         if raw_default_assert is not None and not isinstance(raw_default_assert, list):
-            res.notes.append(
-                f"{label}: defaultTest.assert is a {type(raw_default_assert).__name__}, not a list; test not read")
+            malformed(f"defaultTest.assert is {_a(raw_default_assert)}, not a list")
             continue
         asserts = list(raw_assert or [])
         if not disable_default:
@@ -916,11 +1114,12 @@ def load_promptfoo(path: str, *, composite: bool = True) -> AdapterResult:
         raw_vars = test.get("vars")
         default_vars = default.get("vars")
         if raw_vars is not None and not isinstance(raw_vars, dict):
-            res.notes.append(f"{label}: vars is a {type(raw_vars).__name__}, not a mapping; test not read")
+            res.assertions_total -= len(asserts)  # malformed() recounts them
+            malformed(f"vars is {_a(raw_vars)}, not a mapping")
             continue
         if default_vars is not None and not isinstance(default_vars, dict):
-            res.notes.append(
-                f"{label}: defaultTest.vars is a {type(default_vars).__name__}, not a mapping; test not read")
+            res.assertions_total -= len(asserts)
+            malformed(f"defaultTest.vars is {_a(default_vars)}, not a mapping")
             continue
         variables = dict(default_vars or {})
         variables.update(raw_vars or {})
@@ -933,6 +1132,10 @@ def load_promptfoo(path: str, *, composite: bool = True) -> AdapterResult:
         provider_override = test.get("provider") or default.get("provider")
         prompt_filter = test.get("prompts", default.get("prompts"))
         provider_filter = test.get("providers", default.get("providers"))
+        if isinstance(prompt_filter, str):
+            prompt_filter = [prompt_filter]
+        if isinstance(provider_filter, str):
+            provider_filter = [provider_filter]
         metadata = {**(default.get("metadata") or {}), **(test.get("metadata") or {})}
         meta = metadata.get("evalmut") or {}
         if not isinstance(meta, dict):
@@ -940,8 +1143,7 @@ def load_promptfoo(path: str, *, composite: bool = True) -> AdapterResult:
 
         def skip_all(cat: str, why: str):
             for a in asserts:
-                t = a.get("type", "?") if isinstance(a, dict) else str(a)
-                res.skipped.append(Skip(label, t, cat, why))
+                _skip(res, label, a, cat, why)
 
         if _has_output_transform(opts):
             skip_all(FEATURE, "test or defaultTest options transform/postprocess the output")
@@ -1002,11 +1204,28 @@ def load_promptfoo(path: str, *, composite: bool = True) -> AdapterResult:
                     res.references["equals value"] += 1
                     mirrored_here += 1
                 else:
-                    res.skipped.append(Skip(label, a["type"], NO_REFERENCE,
-                                            "no providerOutput, no echo provider"))
+                    _skip(res, label, a, NO_REFERENCE, "no providerOutput, no echo provider")
             res.assertions_ported += mirrored_here
             continue
 
+        # A port that cannot grade a reference at all (Unsupported from inside the grader, such
+        # as JSON nested past Python's recursion limit) is a skip, not a grader the user must fix.
+        usable = []
+        for ai, a, pa in ported:
+            why = None
+            for _, _, text in refs:
+                try:
+                    pa.grader(GradeInput(text=text, expected=pa.expected))
+                except Unsupported as e:
+                    why = e
+                    break
+                except Exception:
+                    pass  # a real grader problem is reported by the run, not hidden here
+            if why is not None:
+                _skip(res, label, a, why.category, why.reason)
+            else:
+                usable.append((ai, a, pa))
+        ported = usable
         res.assertions_ported += len(ported)
         for src, suffix, text in refs:
             res.references[src] += 1
@@ -1034,6 +1253,35 @@ def is_promptfoo_results(path: str) -> bool:
         and isinstance(d["results"].get("results"), list)
 
 
+def _a(v: Any) -> str:
+    """'a list', 'an int': the article and Python type name of v, for notes."""
+    n = type(v).__name__
+    return ("an " if n[:1] in "aeiou" else "a ") + n
+
+
+def _first_bad_filter(checks) -> Optional[str]:
+    """A test-level `prompts` or `providers` filter must be a list of strings (promptfoo also
+    takes one string). Anything else used to leak a TypeError from the membership test."""
+    for name, value in checks:
+        if value is None or isinstance(value, str):
+            continue
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            return f"{name} is {_a(value)}, not a list of strings"
+    return None
+
+
+def _first_bad_shape(checks) -> Optional[str]:
+    """The first (name, value) whose value is present but not a mapping, as a note fragment.
+
+    A wrong-typed key used to end the whole file with a leaked `TypeError` or `AttributeError`
+    that named neither the test nor the key. Like `assert` and `vars`, it now skips that one test.
+    """
+    for name, value in checks:
+        if value is not None and not isinstance(value, dict):
+            return f"{name} is {_a(value)}, not a mapping"
+    return None
+
+
 def load_promptfoo_results(path: str, *, composite: bool = True) -> AdapterResult:
     """Use the outputs a real `promptfoo eval` produced as references. Each row carries the
     provider's output and promptfoo's own verdict per assertion (gradingResult.componentResults),
@@ -1053,7 +1301,24 @@ def load_promptfoo_results(path: str, *, composite: bool = True) -> AdapterResul
         raw_assert = tc.get("assert")
         if raw_assert is not None and not isinstance(raw_assert, list):
             res.notes.append(
-                f"{label}: testCase.assert is a {type(raw_assert).__name__}, not a list; not read")
+                f"{label}: testCase.assert is {_a(raw_assert)}, not a list; not read")
+            continue
+        bad = _first_bad_shape((("response", row.get("response")),
+                                ("vars", row.get("vars")),
+                                ("testCase.vars", tc.get("vars")),
+                                ("testCase.options", tc.get("options")),
+                                ("testCase.metadata", tc.get("metadata")),
+                                ("gradingResult", row.get("gradingResult"))))
+        components = ((row.get("gradingResult") or {}).get("componentResults")
+                      if not bad else None)
+        if not bad and components is not None and not (
+                isinstance(components, list) and all(isinstance(c, dict) for c in components)):
+            bad = "gradingResult.componentResults is not a list of objects"
+        if bad:
+            res.notes.append(f"{label}: {bad}; not read")
+            for a in raw_assert or []:  # counted, not silent
+                res.assertions_total += 1
+                _skip(res, label, a, MALFORMED, bad)
             continue
         asserts = list(raw_assert or [])
         res.assertions_total += len(asserts)
@@ -1062,14 +1327,12 @@ def load_promptfoo_results(path: str, *, composite: bool = True) -> AdapterResul
         # failure, whose `error` field is just the assertion's reason.
         if not isinstance(out, str) or row.get("failureReason") == 2:
             for a in asserts:
-                res.skipped.append(Skip(label, a.get("type", "?") if isinstance(a, dict) else str(a),
-                                        NO_REFERENCE, "row has no string output"))
+                _skip(res, label, a, NO_REFERENCE, "row has no string output")
             continue
         opts = tc.get("options") or {}
         if _has_output_transform(opts):
             for a in asserts:
-                res.skipped.append(Skip(label, a.get("type", "?") if isinstance(a, dict) else str(a),
-                                        FEATURE, "options transform/postprocess the output"))
+                _skip(res, label, a, FEATURE, "options transform/postprocess the output")
             continue
         variables = {k: (v[:-1] if isinstance(v, str) and v.endswith("\n") else v)
                      for k, v in (row.get("vars") or tc.get("vars") or {}).items()}
@@ -1084,7 +1347,11 @@ def load_promptfoo_results(path: str, *, composite: bool = True) -> AdapterResul
             except Unsupported as e:
                 res.skipped.append(Skip(label, t, e.category, e.reason))
                 continue
-            ours = pa.grader(GradeInput(text=out, expected=pa.expected)).passed
+            try:
+                ours = pa.grader(GradeInput(text=out, expected=pa.expected)).passed
+            except Unsupported as e:
+                _skip(res, label, a, e.category, e.reason)
+                continue
             theirs = next((c.get("pass") for c in recorded if c.get("assertion") == a), None)
             if theirs is not None and bool(theirs) != ours:
                 res.skipped.append(Skip(label, t, DISAGREES, f"ours={ours} promptfoo={theirs}"))

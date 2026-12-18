@@ -186,6 +186,8 @@ def render_html(payload: dict, *, title: str = "evalmut run") -> str:
     measured = isinstance(score, (int, float)) and not isinstance(score, bool)
     if not measured:
         score = "unavailable" if score is None else score
+    forced = payload.get("forced_pass") or 0
+    forced = forced if isinstance(forced, int) and not isinstance(forced, bool) and forced > 0 else 0
     if total == 0 and not measured:
         verdict = '<p class="verdict">Nothing was measured<span class="n">.</span></p>'
         context = ("No mutation applied: the suite is empty or no case has a mutable, gradeable "
@@ -203,6 +205,15 @@ def render_html(payload: dict, *, title: str = "evalmut run") -> str:
         context = ("A <b>blind spot</b> is a check that is present and broken. A <b>coverage "
                    "gap</b> is a shape nothing guards. They read alike in a score and mean "
                    "opposite things to whoever has to act on them.")
+
+    if forced:
+        # weight-0 assertions promptfoo always passes. Never let the page read as clean.
+        fp = (f'<span class="n">{forced}</span> forced pass{"es" if forced != 1 else ""}')
+        verdict = (f'<p class="verdict">{fp}<span class="n">.</span></p>' if total == 0 else
+                   verdict.replace('<p class="verdict">', f'<p class="verdict">{fp}, ', 1))
+        context = ("A <b>forced pass</b> is an assertion with weight 0: promptfoo always passes "
+                   "it, so it can never fail a test, and evalmut did not grade it. That is a "
+                   "vacuous check, and the run is not clean. " + context)
 
     sections = []
     for kind in ORDER:

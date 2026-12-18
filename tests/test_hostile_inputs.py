@@ -60,7 +60,7 @@ def test_tests_that_is_not_a_list_reads_no_tests(tmp_path, capsys):
     f.write_text("prompts: ['x']\nproviders: [echo]\ntests: 5\n", encoding="utf-8")
     assert main(["run", str(f), "--short"]) == 1          # nothing measured, not a pass
     err = capsys.readouterr().err
-    assert "tests is a int, not a list" in err and "Traceback" not in err
+    assert "tests is an int, not a list" in err and "Traceback" not in err
 
 
 def test_results_export_rows_that_are_not_objects_are_skipped(tmp_path, capsys):
@@ -182,10 +182,10 @@ def test_assert_or_vars_of_the_wrong_type_are_noted(tmp_path, capsys):
 
     run("assert7.yaml",
         "  - providerOutput: hi\n    assert: 7\n",
-        "assert is a int, not a list; test not read")
+        "assert is an int, not a list; test not read")
     run("vars5.yaml",
         "  - providerOutput: hi\n    vars: 5\n    assert:\n      - type: contains\n        value: hi\n",
-        "vars is a int, not a mapping; test not read")
+        "vars is an int, not a mapping; test not read")
 
 
 def test_results_export_assert_that_is_not_a_list_is_noted(tmp_path, capsys):
@@ -195,7 +195,7 @@ def test_results_export_assert_that_is_not_a_list_is_noted(tmp_path, capsys):
     ]}}), encoding="utf-8")
     assert main(["run", str(f), "--short"]) == 1
     err = capsys.readouterr().err
-    assert "testCase.assert is a int, not a list" in err and "Traceback" not in err
+    assert "testCase.assert is an int, not a list" in err and "Traceback" not in err
 
 
 def test_adapter_state_is_not_kept_across_main_calls(tmp_path, capsys):

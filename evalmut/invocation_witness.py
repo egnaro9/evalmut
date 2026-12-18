@@ -136,18 +136,41 @@ PROBE_SITE = CallSite(PROBE, _operators_catalog.__code__.co_filename)
 DEFAULT_SITES = (DECISION_SITE, CLEAN_SITE, PROBE_SITE)
 
 
+def _package_roots() -> tuple:
+    """(name, real directory) for the packages whose files a witness names, longest first.
+
+    Resolved from the imported modules themselves, so where a clone or a virtualenv lives (and
+    what its directories are called) cannot change the result.
+    """
+    roots = []
+    for name in ("evalmut", "gradecore"):
+        mod = sys.modules.get(name)
+        f = getattr(mod, "__file__", None)
+        if f:
+            roots.append((name, os.path.dirname(_real(f))))
+    return tuple(sorted(roots, key=lambda r: len(r[1]), reverse=True))
+
+
 def _pkg_relative(path: str) -> str:
     """A path a stranger can read, relative to the top of its distribution.
 
     Absolute paths would put this machine's layout in a committed artifact and make the bytes
     unreproducible anywhere else, which would quietly break the freshness gate the fleet relies on.
+
+    A file inside an imported package is named from that package's own directory, so
+    `/home/u/evalmut/.venv/lib/python3.12/site-packages/gradecore/core.py` is `gradecore/core.py`
+    no matter that a parent directory is also called `evalmut`. Anything else falls back to the
+    right-most `evalmut` or `gradecore` directory in the path, then to the bare file name.
     """
     p = _real(path)
+    for name, root in _package_roots():
+        if p == root or p.startswith(root + os.sep):
+            rel = os.path.relpath(p, root)
+            return name if rel == "." else "/".join([name, *rel.split(os.sep)])
     parts = p.split(os.sep)
-    for anchor in ("evalmut", "gradecore"):
-        if anchor in parts:
-            i = len(parts) - 1 - parts[::-1].index(anchor)
-            return "/".join(parts[i:])
+    hits = [i for i, part in enumerate(parts) if part in ("evalmut", "gradecore")]
+    if hits:
+        return "/".join(parts[max(hits):])
     return os.path.basename(p)
 
 

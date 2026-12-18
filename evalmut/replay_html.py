@@ -43,6 +43,19 @@ def _e(v: Any) -> str:
     return html.escape("" if v is None else str(v))
 
 
+def _script_safe_json(obj: Any) -> str:
+    """JSON that cannot end or confuse the <script> element it is embedded in.
+
+    Case names and mutant previews come from untrusted configs and model output. Plain
+    json.dumps leaves `<`, `>` and `&` alone, so a case name holding `</script>` would close
+    the data block and start markup. Escaping them (and the JS line separators) as \\uXXXX
+    keeps the text identical after JSON.parse and inert before it.
+    """
+    out = json.dumps(obj, separators=(",", ":"), ensure_ascii=True)
+    return (out.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+               .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029"))
+
+
 def render_replay_html(payload: dict, *, title: str = "evalmut replay") -> str:
     rows = payload.get("results") or []
     if not rows:
@@ -60,8 +73,8 @@ def render_replay_html(payload: dict, *, title: str = "evalmut replay") -> str:
               "m": (r.get("mutant_preview") or "")[:220]} for r in rows]
     tally = payload.get("tally") or {}
     cases = sorted({s["c"] for s in steps})
-    data = json.dumps({"steps": steps, "tally": tally, "cases": cases,
-                       "score": payload.get("score")}, separators=(",", ":"))
+    data = _script_safe_json({"steps": steps, "tally": tally, "cases": cases,
+                              "score": payload.get("score")})
 
     legend = "".join(
         f'<span class="lg"><i style="background:var({v[1]})"></i>{_e(v[0])}</span>'
@@ -165,18 +178,25 @@ const META={json.dumps({k: [v[0], v[1], v[2]] for k, v in _OUTCOME_META.items()}
 let i=0,timer=null,spd=1;
 const $=id=>document.getElementById(id);
 const n={{caught:0,missed:0,flagged:0,error:0,na:0}};
+// Every string from the run is set with textContent, never innerHTML: case names come from
+// untrusted configs and mutant previews carry model output.
+function el(tag,cls,text){{
+  const e=document.createElement(tag); if(cls)e.className=cls;
+  if(text!==undefined&&text!==null)e.textContent=String(text); return e;
+}}
 function paint(s){{
   const m=META[s.out]||['?','--fg-faint',''];
   const now=$('now');
   now.style.setProperty('--kind','var('+m[1]+')');
-  now.innerHTML='<div class="case">'+s.c+'  &middot;  '+(s.f||'')+' / '+(s.p||'')+'</div>'+
-    '<div class="op">'+s.o+'</div>'+
-    '<div class="verdict">'+m[0]+'</div>'+
-    '<div class="why">'+m[2]+'</div>'+
-    (s.m?'<div class="mut">'+s.m+'</div>':'');
+  now.replaceChildren(
+    el('div','case',s.c+'  \u00b7  '+(s.f||'')+' / '+(s.p||'')),
+    el('div','op',s.o),
+    el('div','verdict',m[0]),
+    el('div','why',m[2]));
+  if(s.m)now.append(el('div','mut',s.m));
   const l=document.createElement('div');
-  l.innerHTML='<span class="r" style="--kind:var('+m[1]+')">'+m[0]+'</span>'+
-    '<span class="c">'+s.c+'</span><span>'+s.o+'</span>';
+  const r=el('span','r',m[0]); r.style.setProperty('--kind','var('+m[1]+')');
+  l.append(r,el('span','c',s.c),el('span',null,s.o));
   $('log').prepend(l);
   n[s.out]=(n[s.out]||0)+1;
   const applied=n.caught+n.missed+n.flagged+n.error;

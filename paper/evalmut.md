@@ -192,11 +192,14 @@ outcomes with a model; our whole point is to avoid that at the measurement layer
 
 ## 8. Reproducibility and status
 
-The engine, the **eighteen** mined operators, a regression suite of **ninety** tests pinning every
-reviewed false positive, the dogfood against its own dependency's graders (score 91.4%, three honest
-holes — one blind spot and two coverage gaps — zero false findings), and the promptfoo experiment (six
-checks; two blind spots, two vacuous, two coverage gaps, zero false findings, see
-`external/FINDINGS.md`) are in this repository and run deterministically with no network and no model.
+The engine, the **25** mined operators (`evalmut operators`), a regression suite of **575** tests at
+0.1.4 pinning every reviewed false positive (`python -m pytest --collect-only -q`), the dogfood
+against its own dependency's graders (score 91.3%, 42 caught of 46 applied, four hole rows: two
+blind-spot rows on `contains` and two coverage-gap rows on `valid_json`, zero false findings), and
+the promptfoo experiment (six checks; eight hole rows on four of them: four blind-spot rows on two
+checks, two vacuous rows on one, two coverage-gap rows on one; zero false findings; the dated record
+is `external/FINDINGS.md`) are in this repository and run deterministically with no network and no
+model.
 Every number in this paper reproduces from `python -m pytest` and `evalmut run` on the tagged release.
 A software-testing venue (the code-mutation→evals bridge) is a natural fit; an evaluation/testing
 workshop is another.
