@@ -69,6 +69,11 @@ def run_case(case: EvalCase, operators: Sequence[MutationOperator]) -> list[Muta
             f"case {case.name!r}: grader raised on its own reference output "
             f"({type(exc).__name__}: {exc}). Fix the grader before mutating."
         )
+    if not hasattr(baseline, "passed"):
+        raise BaselineError(
+            f"case {case.name!r}: the grader returned {type(baseline).__name__}, not a verdict "
+            f"(an object with .passed, such as gradecore's Verdict)."
+        )
     if not baseline.passed:
         raise BaselineError(
             f"case {case.name!r}: grader {baseline.grader_id!r} fails its own reference "
@@ -108,6 +113,8 @@ def run_case(case: EvalCase, operators: Sequence[MutationOperator]) -> list[Muta
             grader_error: Optional[str] = None
             try:
                 v: Verdict = case.grader(mutant)
+                if not hasattr(v, "passed"):
+                    raise TypeError(f"grader returned {type(v).__name__}, not a verdict")
                 outcome = outcome_for(op.polarity, bool(v.passed))
                 detail = v.detail
             except Exception as exc:

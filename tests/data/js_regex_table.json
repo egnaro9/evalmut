@@ -1,0 +1,530 @@
+{
+ "recorded_with": "node v24.22.1: new RegExp(pattern).test(input)",
+ "rows": [
+  {
+   "pattern": "(a)?b\\1",
+   "input": "b",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)?b\\1",
+   "input": "xb",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)\\01",
+   "input": "a\u0001",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)\\01",
+   "input": "aa",
+   "js": "F"
+  },
+  {
+   "pattern": "(a)|b\\1",
+   "input": "b",
+   "js": "T"
+  },
+  {
+   "pattern": "[^]",
+   "input": "\n",
+   "js": "T"
+  },
+  {
+   "pattern": "[\\b]",
+   "input": "\b",
+   "js": "T"
+  },
+  {
+   "pattern": "\\w+",
+   "input": "\u00e9",
+   "js": "F"
+  },
+  {
+   "pattern": "^\\s*$",
+   "input": "\ufeff",
+   "js": "T"
+  },
+  {
+   "pattern": ".",
+   "input": "\u2028",
+   "js": "F"
+  },
+  {
+   "pattern": "\\d$",
+   "input": "1\n",
+   "js": "F"
+  },
+  {
+   "pattern": "a{,3}",
+   "input": "a{,3}",
+   "js": "T"
+  },
+  {
+   "pattern": "]",
+   "input": "]",
+   "js": "T"
+  },
+  {
+   "pattern": "}",
+   "input": "}",
+   "js": "T"
+  },
+  {
+   "pattern": "a{",
+   "input": "a{",
+   "js": "T"
+  },
+  {
+   "pattern": "x{1,2",
+   "input": "x{1,2",
+   "js": "T"
+  },
+  {
+   "pattern": "[a-]",
+   "input": "-",
+   "js": "T"
+  },
+  {
+   "pattern": "\\B",
+   "input": "ab",
+   "js": "T"
+  },
+  {
+   "pattern": "(?<n>a)\\k<n>",
+   "input": "aa",
+   "js": "T"
+  },
+  {
+   "pattern": "\\k<n>",
+   "input": "k<n>",
+   "js": "T"
+  },
+  {
+   "pattern": "[\\s\\S]",
+   "input": "\u2028",
+   "js": "T"
+  },
+  {
+   "pattern": "\\S",
+   "input": "\u00a0",
+   "js": "F"
+  },
+  {
+   "pattern": "\\s",
+   "input": "\u0085",
+   "js": "F"
+  },
+  {
+   "pattern": "\\s",
+   "input": "\u180e",
+   "js": "F"
+  },
+  {
+   "pattern": "^.$",
+   "input": "\ud83d\ude00",
+   "js": "F"
+  },
+  {
+   "pattern": "^..$",
+   "input": "\ud83d\ude00",
+   "js": "T"
+  },
+  {
+   "pattern": "\\u00e9",
+   "input": "\u00e9",
+   "js": "T"
+  },
+  {
+   "pattern": "[\\u0041-\\u005a]",
+   "input": "Q",
+   "js": "T"
+  },
+  {
+   "pattern": "\\0",
+   "input": "\u0000",
+   "js": "T"
+  },
+  {
+   "pattern": "a|",
+   "input": "x",
+   "js": "T"
+  },
+  {
+   "pattern": "(?:)",
+   "input": "",
+   "js": "T"
+  },
+  {
+   "pattern": "\\cJ",
+   "input": "\n",
+   "js": "T"
+  },
+  {
+   "pattern": "[\\cJ]",
+   "input": "\n",
+   "js": "T"
+  },
+  {
+   "pattern": "\\8",
+   "input": "8",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)\\2",
+   "input": "a\u0002",
+   "js": "T"
+  },
+  {
+   "pattern": "\\x4g",
+   "input": "x4g",
+   "js": "T"
+  },
+  {
+   "pattern": "[&&]",
+   "input": "&",
+   "js": "T"
+  },
+  {
+   "pattern": "[a&&b]",
+   "input": "&",
+   "js": "T"
+  },
+  {
+   "pattern": "[--z]",
+   "input": "-",
+   "js": "T"
+  },
+  {
+   "pattern": "a++",
+   "input": "aa",
+   "js": "ERR"
+  },
+  {
+   "pattern": "a*?$",
+   "input": "aaa",
+   "js": "T"
+  },
+  {
+   "pattern": "(?=(a))\\1",
+   "input": "a",
+   "js": "T"
+  },
+  {
+   "pattern": "(a*)+b",
+   "input": "aab",
+   "js": "T"
+  },
+  {
+   "pattern": "x(?!y)",
+   "input": "xz",
+   "js": "T"
+  },
+  {
+   "pattern": "\\b\u00e9",
+   "input": "\u00e9",
+   "js": "F"
+  },
+  {
+   "pattern": "^\\W$",
+   "input": "\u00e9",
+   "js": "T"
+  },
+  {
+   "pattern": "\\D",
+   "input": "\u0663",
+   "js": "T"
+  },
+  {
+   "pattern": "[^\\d]",
+   "input": "\u0663",
+   "js": "T"
+  },
+  {
+   "pattern": "\\d",
+   "input": "\u0663",
+   "js": "F"
+  },
+  {
+   "pattern": "(a)?b\\1",
+   "input": "b",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)?b\\1",
+   "input": "ab",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)?b\\1",
+   "input": "aba",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)?b\\1",
+   "input": "abb",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)|b\\1",
+   "input": "b",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)|b\\1",
+   "input": "a",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)|(b)\\2",
+   "input": "b",
+   "js": "F"
+  },
+  {
+   "pattern": "(a)|(b)\\2",
+   "input": "bb",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)|(b)\\1",
+   "input": "b",
+   "js": "T"
+  },
+  {
+   "pattern": "^(a)?\\1$",
+   "input": "",
+   "js": "T"
+  },
+  {
+   "pattern": "^(a)?\\1$",
+   "input": "aa",
+   "js": "T"
+  },
+  {
+   "pattern": "^(a)?\\1$",
+   "input": "a",
+   "js": "F"
+  },
+  {
+   "pattern": "(a)\\01",
+   "input": "a\u0001",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)\\01",
+   "input": "aa",
+   "js": "F"
+  },
+  {
+   "pattern": "(a)\\01",
+   "input": "a1",
+   "js": "F"
+  },
+  {
+   "pattern": "(a)\\1",
+   "input": "aa",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)\\10",
+   "input": "a\b",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)\\10",
+   "input": "aa0",
+   "js": "F"
+  },
+  {
+   "pattern": "\\1",
+   "input": "\u0001",
+   "js": "T"
+  },
+  {
+   "pattern": "\\1",
+   "input": "1",
+   "js": "F"
+  },
+  {
+   "pattern": "\\12",
+   "input": "\n",
+   "js": "T"
+  },
+  {
+   "pattern": "\\377",
+   "input": "\u00ff",
+   "js": "T"
+  },
+  {
+   "pattern": "\\400",
+   "input": " 0",
+   "js": "T"
+  },
+  {
+   "pattern": "\\08",
+   "input": "\u00008",
+   "js": "T"
+  },
+  {
+   "pattern": "\\00",
+   "input": "\u0000",
+   "js": "T"
+  },
+  {
+   "pattern": "\\8",
+   "input": "8",
+   "js": "T"
+  },
+  {
+   "pattern": "\\9",
+   "input": "9",
+   "js": "T"
+  },
+  {
+   "pattern": "\\81",
+   "input": "81",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)\\2",
+   "input": "a\u0002",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)\\2",
+   "input": "a2",
+   "js": "F"
+  },
+  {
+   "pattern": "[\\1]",
+   "input": "\u0001",
+   "js": "T"
+  },
+  {
+   "pattern": "[\\1]",
+   "input": "1",
+   "js": "F"
+  },
+  {
+   "pattern": "[\\8]",
+   "input": "8",
+   "js": "T"
+  },
+  {
+   "pattern": "[\\01]",
+   "input": "\u0001",
+   "js": "T"
+  },
+  {
+   "pattern": "(?<n>a)?b\\k<n>",
+   "input": "b",
+   "js": "T"
+  },
+  {
+   "pattern": "(?<n>a)?b\\k<n>",
+   "input": "bx",
+   "js": "T"
+  },
+  {
+   "pattern": "(?<n>a)\\k<n>",
+   "input": "aa",
+   "js": "T"
+  },
+  {
+   "pattern": "(?<n>a)\\k<n>",
+   "input": "ab",
+   "js": "F"
+  },
+  {
+   "pattern": "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\10",
+   "input": "abcdefghijj",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\11",
+   "input": "abcdefghij\t",
+   "js": "T"
+  },
+  {
+   "pattern": "\\1(a)",
+   "input": "a",
+   "js": "T"
+  },
+  {
+   "pattern": "(a\\1)",
+   "input": "a",
+   "js": "T"
+  },
+  {
+   "pattern": "(?:(a)|b)+\\1",
+   "input": "ab",
+   "js": "T"
+  },
+  {
+   "pattern": "(?:(a)|b)+\\1",
+   "input": "aba",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)*\\1",
+   "input": "b",
+   "js": "T"
+  },
+  {
+   "pattern": "(a)*\\1",
+   "input": "aa",
+   "js": "T"
+  },
+  {
+   "pattern": "(?<=(a))b\\1",
+   "input": "abx",
+   "js": "F"
+  },
+  {
+   "pattern": "(?<=(a))b\\1",
+   "input": "aba",
+   "js": "T"
+  },
+  {
+   "pattern": "(?=(a))\\1",
+   "input": "a",
+   "js": "T"
+  },
+  {
+   "pattern": "(?!(a))b\\1",
+   "input": "b",
+   "js": "T"
+  },
+  {
+   "pattern": "\\1\u0663",
+   "input": "x",
+   "js": "F"
+  },
+  {
+   "pattern": "(a)\\\u0663",
+   "input": "a\u0663",
+   "js": "T"
+  },
+  {
+   "pattern": "\\k<n>",
+   "input": "k<n>",
+   "js": "T"
+  },
+  {
+   "pattern": "(?<m>a)\\k<n>",
+   "input": "a",
+   "js": "ERR"
+  },
+  {
+   "pattern": "\\k",
+   "input": "k",
+   "js": "T"
+  },
+  {
+   "pattern": "(?<m>a)\\k<m>?",
+   "input": "a",
+   "js": "T"
+  }
+ ]
+}

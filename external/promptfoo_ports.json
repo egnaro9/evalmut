@@ -1979,5 +1979,6 @@
       "mutant_preview": "",
       "grader_error": null
     }
-  ]
+  ],
+  "forced_pass": 0
 }

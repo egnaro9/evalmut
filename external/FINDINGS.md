@@ -15,6 +15,10 @@ $ cd ~/evalmut && PYTHONPATH=.:external python3 -m evalmut.cli run external/prom
   holes            6  (2 vacuous, 2 blind, 2 coverage-gap)
 ```
 
+Re-run at 0.1.4: `mutation score 52.9% (9 caught / 17 applied; 115 n/a)`, `holes 8 (2 vacuous,
+4 blind, 2 coverage-gap)`. The two extra blind rows are the `spurious_cue_token_insert` operator,
+added after this record, hitting the same two checks as Finding 1. No finding below changed.
+
 Six checks a promptfoo user would plausibly write. evalmut found three classes of hole in the weak
 ones and gave the two strong ones a clean bill. Each finding below was **independently verified**
 against promptfoo's assertion semantics (not just evalmut's report).

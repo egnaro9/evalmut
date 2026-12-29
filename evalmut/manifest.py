@@ -90,6 +90,33 @@ def suite_manifest(suite: Iterable[EvalCase]) -> dict:
     }
 
 
+def manifest_problem(d: Any) -> str | None:
+    """Why `d` is not a manifest written by `evalmut manifest`, or None."""
+    import re
+    hexd = re.compile(r"[0-9a-f]{64}")
+    if not isinstance(d, dict):
+        return "the top level is not a JSON object"
+    if "results" in d or "tally" in d or "holes" in d:
+        return "it is an evalmut run export, not a manifest (write one with `evalmut manifest SUITE`)"
+    if d.get("manifest_version") != 1 or isinstance(d.get("manifest_version"), bool):
+        return f"manifest_version is {d.get('manifest_version')!r}, not 1"
+    if not isinstance(d.get("corpus_sha256"), str) or not hexd.fullmatch(d["corpus_sha256"]):
+        return "corpus_sha256 is not a sha256 hex digest"
+    cases = d.get("cases")
+    if not isinstance(cases, list):
+        return "`cases` is not a list"
+    for i, c in enumerate(cases, 1):
+        if not isinstance(c, dict) or not isinstance(c.get("name"), str) \
+                or not isinstance(c.get("sha256"), str) or not hexd.fullmatch(c["sha256"]):
+            return f"cases entry {i} is not an object with a string name and a sha256 digest"
+    if d.get("case_count") != len(cases) or isinstance(d.get("case_count"), bool):
+        return f"case_count is {d.get('case_count')!r} but there are {len(cases)} cases"
+    spine = json.dumps([c["sha256"] for c in cases], separators=(",", ":"))
+    if hashlib.sha256(spine.encode("utf-8")).hexdigest() != d["corpus_sha256"]:
+        return "corpus_sha256 does not match its own case digests (the file was edited)"
+    return None
+
+
 def diff_against(committed: dict, suite: Iterable[EvalCase]) -> list[str]:
     """Human-readable reasons the live suite is not the committed corpus. Empty means identical.
 

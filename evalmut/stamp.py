@@ -43,6 +43,18 @@ def _git(args: list[str], repo: pathlib.Path) -> str:
                           text=True, check=True).stdout.rstrip("\n")
 
 
+def _is_checkout(repo: pathlib.Path) -> bool:
+    """Is `repo` the top of a git work tree (not merely somewhere inside one)?"""
+    try:
+        top = _git(["rev-parse", "--show-toplevel"], repo)
+    except Exception:
+        return False
+    try:
+        return pathlib.Path(top).resolve() == pathlib.Path(repo).resolve()
+    except OSError:
+        return False
+
+
 def code_commit(repo: pathlib.Path | None = None) -> str:
     """The last commit touching CODE_PATHS. Empty string when git cannot answer."""
     repo = repo or _ROOT
@@ -67,7 +79,16 @@ def is_dirty(repo: pathlib.Path | None = None, output_paths: tuple[str, ...] = (
 
 def evidence(repo: pathlib.Path | None = None,
              output_paths: tuple[str, ...] = ()) -> dict[str, object]:
-    """What a stamped artifact records about the code that produced it."""
+    """What a stamped artifact records about the code that produced it.
+
+    An installed package (a wheel in site-packages) is not a checkout. git run there either
+    fails or, worse, answers for some unrelated repository the venv happens to sit in, so the
+    stamp says it is not a checkout instead of recording a blank commit and a dirty tree."""
+    if not _is_checkout(repo or _ROOT):
+        return {"issuer_commit": None, "code_paths": list(CODE_PATHS), "dirty": None,
+                "source": "installed package, not a git checkout: no commit to stamp",
+                "rule": ("the last commit touching code_paths, not HEAD: a commit that changes "
+                         "only tests, docs or generated output cannot alter these bytes")}
     return {"issuer_commit": code_commit(repo),
             "code_paths": list(CODE_PATHS),
             "dirty": is_dirty(repo, output_paths),
